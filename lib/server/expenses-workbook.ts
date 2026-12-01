@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { EXPENSE_DEPARTMENTS, EXPENSE_SOURCES, expenseExportTotals, type ExpenseExportFilters, type ExpenseExportRow } from "../expenses-export";
 
-export async function buildExpensesWorkbook(rows: ExpenseExportRow[], filters: ExpenseExportFilters) {
+export async function buildExpensesWorkbook(rows: ExpenseExportRow[], filters: ExpenseExportFilters, creatorName?: string) {
   const book = new ExcelJS.Workbook();
   book.creator = "الفريج";
   book.calcProperties.fullCalcOnLoad = true;
@@ -11,7 +11,7 @@ export async function buildExpensesWorkbook(rows: ExpenseExportRow[], filters: E
     sheet.views = [{ rightToLeft: true, state: "frozen", ySplit: 4, showGridLines: false }];
     sheet.columns = widths.map(width => ({ width }));
     sheet.mergeCells(1, 1, 1, widths.length); sheet.getCell("A1").value = title; sheet.getRow(1).height = 32;
-    sheet.mergeCells(2, 1, 2, widths.length); sheet.getCell("A2").value = `الفترة: ${filters.from || "البداية"} — ${filters.to || "جميع التواريخ"} | حسب تاريخ فاتورة المصروف / يوم تشغيل العقد | العملة: SAR`;
+    sheet.mergeCells(2, 1, 2, widths.length); sheet.getCell("A2").value = `الفترة: ${filters.from || "البداية"} — ${filters.to || "جميع التواريخ"} | القسم: ${filters.department ? EXPENSE_DEPARTMENTS[filters.department] : "جميع الأقسام"} | منشئ السند: ${filters.creatorId ? creatorName || filters.creatorId : "جميع الموظفين"} | العملة: SAR`;
     sheet.getRow(2).height = 28;
     sheet.mergeCells(3, 1, 3, widths.length); sheet.getCell("A3").value = note; sheet.getRow(3).height = 52;
     sheet.getRow(4).values = headers; sheet.getRow(4).height = 36;

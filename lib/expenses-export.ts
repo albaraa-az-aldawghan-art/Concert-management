@@ -1,6 +1,11 @@
 /** Exported amounts are integer halalas until the Excel boundary. Missing tax/payment
  * information stays null; an old invoice is not proof that cash was paid. */
-export interface ExpenseExportFilters { from: string; to: string }
+export interface ExpenseExportFilters {
+  from: string;
+  to: string;
+  department?: ExpenseExportRow["department"];
+  creatorId?: string;
+}
 export interface ExpenseExportRow {
   id: string;
   source: "concert_invoice" | "contract_day" | "expense_voucher";

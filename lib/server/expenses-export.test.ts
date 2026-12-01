@@ -29,6 +29,8 @@ test("exact halalas, zero, floating point tolerances and rejection of corrupt mo
 test("real calendar boundaries, invalid dates and independent all-time scope", () => {
   assert.deepEqual(expenseExportFilters({}), { from: "", to: "" });
   assert.deepEqual(expenseExportFilters({ from: "2024-02-29", to: "2026-11-21" }), { from: "2024-02-29", to: "2026-11-21" });
+  assert.deepEqual(expenseExportFilters({ department: "restaurant", creatorId: "employee_1" }), { from: "", to: "", department: "restaurant", creatorId: "employee_1" });
+  for (const input of [{ department: "invalid" }, { creatorId: "x/y" }, { creatorId: 42 }]) assert.throws(() => expenseExportFilters(input));
   for (const input of [null, [], { from: "2026-02-29" }, { to: "2026-11-31" }, { from: "٢٠٢٦-١١-٢١" }, { from: "2026-11-22", to: "2026-11-21" }, { to: "2026-11-21T00:00" }]) assert.throws(() => expenseExportFilters(input));
 });
 test("all real sources once, cancellation/orphans retained, zero entries excluded", () => {

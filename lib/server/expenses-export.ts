@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { ApiError } from "./guard";
-import type { ExpenseExportFilters, ExpenseExportRow } from "../expenses-export";
+import { EXPENSE_DEPARTMENTS, type ExpenseExportFilters, type ExpenseExportRow } from "../expenses-export";
 import { VOUCHER_METHODS,VOUCHER_STATES,type ExpenseVoucher } from "../expense-vouchers";
 
 const LIMIT = 5000;
@@ -17,7 +17,11 @@ export function expenseExportFilters(value: unknown): ExpenseExportFilters {
   const from = f.from === "" || f.from === undefined ? "" : exportExpenseDate(f.from, "من تاريخ");
   const to = f.to === "" || f.to === undefined ? "" : exportExpenseDate(f.to, "إلى تاريخ");
   if (from && to && from > to) throw new ApiError("تاريخ البداية يجب أن يسبق النهاية");
-  return { from, to };
+  const department = f.department === "" || f.department === undefined ? undefined : f.department;
+  if (department !== undefined && (typeof department !== "string" || !Object.hasOwn(EXPENSE_DEPARTMENTS, department))) throw new ApiError("قسم الصرف غير صحيح");
+  const creatorId = f.creatorId === "" || f.creatorId === undefined ? undefined : f.creatorId;
+  if (creatorId !== undefined && (typeof creatorId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(creatorId))) throw new ApiError("معرف منشئ السند غير صحيح");
+  return { from, to, ...(department ? { department: department as ExpenseExportRow["department"] } : {}), ...(creatorId ? { creatorId } : {}) };
 }
 export function expenseHalalas(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1_000_000_000) throw new ApiError(`${label}: مبلغ غير صحيح؛ راجع السجل قبل التصدير`);
@@ -93,7 +97,11 @@ export async function readExpenseExport(db: Firestore, filters: ExpenseExportFil
     if (snap.size > LIMIT) throw new ApiError("تجاوز التقرير 5000 سجل في أحد المصادر؛ اختر فترة أقصر. لم يُصدَّر ملف ناقص");
     return snap.docs.map(d => ({ id: d.id, data: d.data() }));
   }
-  const [invoices, days, vouchers] = await Promise.all([read("concert_expenses", "invoiceDate"), read("contract_days", "date"),read("expense_vouchers","date")]);
+  const [invoices, days, vouchers] = await Promise.all([
+    !filters.creatorId && (!filters.department || filters.department === "concerts") ? read("concert_expenses", "invoiceDate") : Promise.resolve([]),
+    !filters.creatorId && (!filters.department || filters.department === "contracts") ? read("contract_days", "date") : Promise.resolve([]),
+    read("expense_vouchers", "date"),
+  ]);
   const voucherIds=new Set(vouchers.map(v=>v.id));
   if(invoices.some(e=>e.data.voucherId&&!voucherIds.has(String(e.data.voucherId))))throw new ApiError("هناك مصروف مرتبط بسند غير موجود في الفترة؛ راجع ارتباط السند قبل التصدير");
   async function targets(collection: string, ids: string[]) {
@@ -113,7 +121,9 @@ export async function readExpenseExport(db: Firestore, filters: ExpenseExportFil
     targets("contracts", days.map(d => text(d.data.contractId))),
   ]);
   const rows=normalizeExpenseExport(invoices, days, concerts, contracts);
-  for(const doc of vouchers){const v=doc.data as unknown as ExpenseVoucher,posted=v.state==="posted",amount=posted?v.gross-v.refunded:0;
+  for(const doc of vouchers){const v=doc.data as unknown as ExpenseVoucher;
+    if(filters.department && v.department !== filters.department || filters.creatorId && v.createdBy !== filters.creatorId) continue;
+    const posted=v.state==="posted",amount=posted?v.gross-v.refunded:0;
     if(!["draft","posted","void"].includes(v.state)||!Array.isArray(v.allocations)||![v.gross,v.net,v.tax,v.refunded].every(n=>Number.isSafeInteger(n)&&n>=0)||v.net+v.tax!==v.gross||v.refunded>v.gross||v.allocations.some(a=>![a.gross,a.net,a.tax].every(n=>Number.isSafeInteger(n)&&n>=0)||a.net+a.tax!==a.gross))throw new ApiError(`السند ${v.number||v.id}: بيانات مالية غير متطابقة؛ راجع السجل`);
     if(v.allocations.reduce((s,a)=>s+a.gross,0)!==v.gross-v.refunded)throw new ApiError(`السند ${v.number||v.id}: التوزيع لا يطابق المبلغ`);
     rows.push({id:`expense_vouchers/${v.id}`,source:"expense_voucher",department:v.department,date:v.date,targetId:v.id,targetName:v.allocations.map(a=>a.name).join("، "),targetNumber:v.number||"مسودة",targetStatus:VOUCHER_STATES[v.state],type:v.type,recipient:v.recipient,description:`${v.description} | الأصل ${v.gross/100} | المسترد ${v.refunded/100}`,amount,cash:amount,deduction:0,taxNote:v.vatMode==="none"?"بدون ضريبة":`صافي الأصل ${v.net/100}؛ الضريبة ${v.tax/100}؛ النسبة ${v.vatRate}%`,paymentNote:posted?VOUCHER_METHODS[v.method]:"غير محتسب؛ مسودة أو قيد ملغى",recordedBy:v.createdBy,warning:v.source==="inventory"?"سداد فاتورة مخزون مسجلة؛ لا يضيف تكلفة مخزون جديدة":"",allocations:v.allocations.map(a=>({name:a.name,gross:posted?a.gross:0,net:posted?a.net:0,tax:posted?a.tax:0})),voucherNumber:v.number||v.id});
