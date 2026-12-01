@@ -23,6 +23,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ kind
       const fields = kind === "costs" ? ["units", "departments", "rawCategories"] : kind === "warehouse" ? ["categories"] : ["types"];
       for (const key of Object.keys(body)) if (!fields.includes(key)) throw new ApiError("حقل غير مسموح");
       for (const value of Object.values(body)) if (!Array.isArray(value) || value.length > 500) throw new ApiError("قائمة غير صحيحة");
+      if (kind === "expenses") {
+        if (!Array.isArray(body.types) || !body.types.length) throw new ApiError("أضف نوع مصروف واحدًا على الأقل");
+        const names = new Set<string>();
+        for (const item of body.types) {
+          if (!item || typeof item.name !== "string" || !item.name.trim() || item.name.length > 120 || !["transport", "labor", "other"].includes(item.kind) || names.has(item.name.trim())) throw new ApiError("نوع مصروف مكرر أو تصنيفه غير صحيح");
+          names.add(item.name.trim());
+        }
+      }
       await caller.db.collection(kind === "costs" ? "cost_settings" : kind === "warehouse" ? "warehouse_settings" : "expense_settings").doc("config").set(body);
     } else if (kind === "global") {
       const features: Record<string, string> = { vatRate: "vat", features: "features", labels: "labels", idleMonths: "idle" };

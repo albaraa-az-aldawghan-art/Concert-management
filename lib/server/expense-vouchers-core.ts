@@ -4,6 +4,7 @@ import { ApiError } from "./guard";
 import { expenseHalalas, exportExpenseDate } from "./expenses-export";
 import { splitVoucher, voucherTotals, voucherRatio, VOUCHER_DEPARTMENTS, VOUCHER_METHODS, type ExpenseVoucher, type VoucherAllocation } from "../expense-vouchers";
 import { toLatinDigits } from "../utils";
+import { expenseTypeOptions } from "../expense-type-options";
 
 export function voucherId(value: unknown): string {
   if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{1,120}$/.test(value)) throw new ApiError("معرف السند أو الجهة غير صحيح"); return value;
@@ -58,6 +59,11 @@ export async function saveVoucher(db:Firestore,uid:string,id:string,input:Record
   return db.runTransaction(async tx=>{
     const old=await tx.get(ref); const previous=old.data() as ExpenseVoucher|undefined;
     if(previous && (previous.state!=="draft" || previous.revision!==revision)) throw new ApiError("تغير السند أو تم اعتماده؛ أعد فتحه",409);
+    const settings=await tx.get(db.collection("expense_settings").doc("config"));
+    const selected=expenseTypeOptions(settings.data()?.types).find(t=>t.name===clean.type);
+    if(selected && selected.kind!==clean.kind)throw new ApiError("تصنيف التكلفة لا يطابق نوع المصروف");
+    if(!selected && !previous)throw new ApiError("اختر نوعًا من أنواع المصروفات المحفوظة في الإعدادات");
+    if(!selected && previous?.type!==clean.type)throw new ApiError("النوع القديم غير موجود في الإعدادات؛ اختر نوعًا محفوظًا");
     const targets=await loadTargets(db,tx,clean.department,clean.targetIds);
     const {targetIds:unused,...fields}=clean; void unused;
     const voucher:ExpenseVoucher={...fields,id:ref.id,state:"draft",number:null,revision:(previous?.revision??0)+1,allocations:splitVoucher(clean.gross,clean.tax,targets),targetKeys:targets.map(t=>`${clean.department}:${t.id}`),refunded:0,createdBy:previous?.createdBy??uid,createdAt:previous?.createdAt??now,updatedAt:now,events:previous?.events??[]};

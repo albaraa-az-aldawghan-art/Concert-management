@@ -391,7 +391,7 @@ export default function ControlCenterPage() {
           <Card>
             <p className="font-bold text-slate-800 mb-1">أنواع مصروفات الحفلة</p>
             <p className="text-xs text-slate-500 mb-3">
-              تظهر عند إضافة فاتورة مصروفات على حفلة مؤكدة (سيارات مؤجرة، إيجار عمالة، أخرى).
+              تظهر في فواتير مصروفات الحفلات وسندات الصرف. يحدد التصنيف حساب التكلفة في الحفلات.
             </p>
             <TagList
               tone="amber"

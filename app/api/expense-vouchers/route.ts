@@ -5,6 +5,7 @@ import { approveVoucher,saveVoucher,settleVoucher,voidVoucher,voucherId,voucherL
 import { expenseExportFilters } from "@/lib/server/expenses-export";
 import { eventDateString } from "@/lib/event-date";
 import { toLatinDigits } from "@/lib/utils";
+import { expenseTypeOptions } from "@/lib/expense-type-options";
 export const dynamic="force-dynamic";
 export async function GET(req:NextRequest){return handle(async()=>{
   const caller=await requireCaller(req),q=req.nextUrl.searchParams;
@@ -12,6 +13,11 @@ export async function GET(req:NextRequest){return handle(async()=>{
   requirePage(caller,"finances","المالية");
   if(q.has("report"))return{rows:(await voucherCosts(caller.db)).map(v=>({date:v.date,createdAt:v.createdAt,department:v.department,net:v.allocations.reduce((s,a)=>s+a.net,0),allocations:v.allocations.map(a=>({id:a.id,net:a.net}))}))};
   require_(caller,"finances","expenses_view","عرض المصاريف وسندات الصرف");
+  if(q.has("types")){
+    require_(caller,"finances","expenses_create","إنشاء سند صرف");
+    const settings=await caller.db.collection("expense_settings").doc("config").get();
+    return{types:expenseTypeOptions(settings.data()?.types)};
+  }
   if(q.has("id")){const s=await caller.db.collection("expense_vouchers").doc(voucherId(q.get("id"))).get();if(!s.exists)throw new ApiError("السند غير موجود",404);return{voucher:s.data()};}
   if(q.has("choices")){
     require_(caller,"finances","expenses_create","إنشاء سند صرف");

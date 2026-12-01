@@ -28,6 +28,9 @@ const input={date:'2026-11-21',department:'concerts',recipient:'المستلم',
 for(const token of['','INVALID']){reset();assert.equal((await call('POST',{action:'save',id:'v',input},'',token)).status,401);assert.equal((await call('PRINT',{id:'v'},'',token)).status,401)}
 for(const[action,key]of[['save','expenses_create'],['approve','expenses_approve'],['void','expenses_void'],['settle','expenses_settle']]){reset(full.filter(k=>k!==key));assert.equal((await call('POST',{action,id:'v',input})).status,403);assert.equal([...records.keys()].some(p=>p.startsWith('expense_vouchers/')),false)}
 reset();let response=await call('GET',null,'?choices=concerts&from=2026-11-21&to=2026-11-21');assert.equal((await response.json()).rows.length,3);
+response=await call('GET',null,'?types=1');assert.deepEqual((await response.json()).types,[{name:'عمال',kind:'labor'}]);
+assert.equal((await call('POST',{action:'save',id:'wrong-type',input:{...input,type:'بنزين'}})).status,400);
+assert.equal((await call('POST',{action:'save',id:'wrong-kind',input:{...input,kind:'other'}})).status,400);
 response=await call('POST',{action:'save',id:'v',input});assert.equal(response.status,200);let v=(await response.json()).voucher;assert.equal(v.state,'draft');assert.equal(records.get('concerts/a').laborCost,undefined);assert.equal((await call('PRINT',{id:'v'})).status,400);
 response=await call('POST',{action:'approve',id:'v',revision:v.revision});assert.equal(response.status,200);v=(await response.json()).voucher;assert.equal(v.number,'PV-2026-000001');assert.equal(records.get('concerts/a').laborCost,166.67);
 assert.equal((await call('POST',{action:'approve',id:'v',revision:1})).status,200);assert.equal(records.get('counters/expense_vouchers_2026').value,1);
