@@ -14,7 +14,6 @@ export async function GET(req:NextRequest){return handle(async()=>{
   if(q.has("report"))return{rows:(await voucherCosts(caller.db)).map(v=>({date:v.date,createdAt:v.createdAt,department:v.department,net:v.allocations.reduce((s,a)=>s+a.net,0),allocations:v.allocations.map(a=>({id:a.id,net:a.net}))}))};
   require_(caller,"finances","expenses_view","عرض المصاريف وسندات الصرف");
   if(q.has("types")){
-    require_(caller,"finances","expenses_create","إنشاء سند صرف");
     const settings=await caller.db.collection("expense_settings").doc("config").get();
     return{types:expenseTypeOptions(settings.data()?.types)};
   }
@@ -35,7 +34,7 @@ export async function GET(req:NextRequest){return handle(async()=>{
     const s=await query.limit(501).get();if(s.size>500)throw new ApiError("تجاوزت القائمة 500 جهة؛ حدد فترة أقصر للحفلات");
     return{rows:s.docs.filter(d=>department==="concerts"?["confirmed","completed"].includes(d.data().status):d.data().status!=="cancelled").map(d=>({id:d.id,name:toLatinDigits(String(d.data().name||d.data().clientName||d.id)),number:toLatinDigits(String(d.data().concertNumber??d.data().contractNumber??"")),date:department==="concerts"?eventDateString(d.data().date):d.data().startDate||""})).sort((a,b)=>a.date.localeCompare(b.date))};
   }
-  return voucherList(caller.db,q.get("from")||"",q.get("to")||"",q.get("cursor")||"");
+  return voucherList(caller.db,q.get("from")||"",q.get("to")||"",q.get("cursor")||"",{department:q.get("department")||"",type:q.get("type")||"",method:q.get("method")||"",state:q.get("state")||""});
 });}
 export async function POST(req:NextRequest){return handle(async()=>{
   const body=await req.json(),caller=await requireCaller(req,body);requirePage(caller,"finances","المالية");

@@ -137,12 +137,24 @@ export async function settleVoucher(db:Firestore,uid:string,id:string,input:Reco
     const mirrors=await prepareConcertMirrors(db,tx,next,true);tx.set(ref,next);mirrors();return next;
   });
 }
-export async function voucherList(db:Firestore,from:string,to:string,cursor:string) {
+export async function voucherList(db:Firestore,from:string,to:string,cursor:string,filters:{department?:string;type?:string;method?:string;state?:string}={}) {
   let q:FirebaseFirestore.Query=db.collection("expense_vouchers").orderBy("date","desc").orderBy(FieldPath.documentId(),"desc");
   if(from)q=q.where("date",">=",exportExpenseDate(from,"من تاريخ"));if(to)q=q.where("date","<=",exportExpenseDate(to,"إلى تاريخ"));if(from&&to&&from>to)throw new ApiError("فترة غير صحيحة");
+  if(filters.department&&!Object.hasOwn(VOUCHER_DEPARTMENTS,filters.department))throw new ApiError("قسم السند غير صحيح");
+  if(filters.method&&!Object.hasOwn(VOUCHER_METHODS,filters.method))throw new ApiError("طريقة الدفع غير صحيحة");
+  if(filters.state&&!(["draft","posted","void"] as string[]).includes(filters.state))throw new ApiError("حالة السند غير صحيحة");
+  const type=(filters.type||"").trim().toLocaleLowerCase();if(type.length>120)throw new ApiError("نوع المصروف طويل جدًا");
   if(cursor){try{const c=JSON.parse(Buffer.from(cursor,"base64url").toString());q=q.startAfter(exportExpenseDate(c.date,"الفهرس"),voucherId(c.id));}catch{throw new ApiError("فهرس الصفحة غير صحيح");}}
-  const snap=await q.limit(21).get(),rows=snap.docs.slice(0,20).map(s=>s.data() as ExpenseVoucher),last=rows.at(-1);
-  return{rows,nextCursor:snap.size>20&&last?Buffer.from(JSON.stringify({date:last.date,id:last.id})).toString("base64url"):null};
+  if(!filters.department&&!filters.method&&!filters.state&&!type){const snap=await q.limit(21).get(),rows=snap.docs.slice(0,20).map(s=>s.data() as ExpenseVoucher),last=rows.at(-1);return{rows,nextCursor:snap.size>20&&last?Buffer.from(JSON.stringify({date:last.date,id:last.id})).toString("base64url"):null};}
+  const matches=(v:ExpenseVoucher)=>(!filters.department||v.department===filters.department)&&(!filters.method||v.method===filters.method)&&(!filters.state||v.state===filters.state)&&(!type||v.type.toLocaleLowerCase().includes(type));
+  const rows:ExpenseVoucher[]=[];let scanned=0;
+  while(scanned<5000){
+    const snap=await q.limit(Math.min(100,5000-scanned)).get();
+    for(const doc of snap.docs){const v=doc.data() as ExpenseVoucher;if(matches(v)){rows.push(v);if(rows.length===21){const last=rows[19];return{rows:rows.slice(0,20),nextCursor:Buffer.from(JSON.stringify({date:last.date,id:last.id})).toString("base64url")};}}}
+    scanned+=snap.size;if(snap.size<Math.min(100,5000-(scanned-snap.size)))return{rows,nextCursor:null};
+    const last=snap.docs.at(-1)!;q=q.startAfter(last.data().date,last.id);
+  }
+  throw new ApiError("تجاوزت السندات 5000 سجل ضمن الفترة؛ حدد فترة أقصر للبحث");
 }
 export async function voucherCosts(db:Firestore,key?:string) {
   const q=key?db.collection("expense_vouchers").where("targetKeys","array-contains",key):db.collection("expense_vouchers");

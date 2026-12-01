@@ -19,7 +19,7 @@ const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/ht
 const browser=await puppeteer.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 try{const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const click=async text=>{await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes(t)&&!b.disabled),{},text);await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes(t)&&!b.disabled).click(),text)};
-const field=async(text,value)=>{await page.evaluate(({text,value})=>{const l=[...document.querySelectorAll('label')].find(l=>l.textContent.trim().startsWith(text)),e=l?.querySelector('input,select,textarea');if(!e)throw Error('missing field '+text);Object.getOwnPropertyDescriptor(e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,value);e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));},{text,value});};
+const field=async(text,value)=>{await page.evaluate(({text,value})=>{const matches=selector=>[...document.querySelectorAll(selector)].find(l=>l.textContent.trim().startsWith(text)),l=matches('form label')||matches('label'),e=l?.querySelector('input,select,textarea');if(!e)throw Error('missing field '+text);Object.getOwnPropertyDescriptor(e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,value);e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));},{text,value});};
 await fs.mkdir('tmp/expense-vouchers',{recursive:true});
 for(const width of[1280,390]){
   await page.setViewport({width,height:1000});await page.goto(`http://127.0.0.1:${server.address().port}/`);await click('إنشاء سند صرف');await field('اسم المستلم','مستلم تجريبي');await field('نوع المصروف','عمال');await field('تصنيف التكلفة','labor');await field('القسم','concerts');await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent.includes('حفلة a')));
@@ -40,6 +40,10 @@ for(const width of[1280,390]){
   await click('تسوية مصروف عند إلغاء حفلة');await field('الحفلة','a');await field('المعالجة','refunded');await field('المسترد الفعلي','100');await field('السبب','استرداد فعلي بعد إلغاء الحفلة');await click('تأكيد المعالجة');await page.waitForFunction(()=>window.voucher.refunded===10000);
   assert.equal(await page.evaluate(()=>window.actions.find(a=>a.action==='settle').input.amount),100);
   await page.goto(`http://127.0.0.1:${server.address().port}/?limited=1`);await page.waitForFunction(()=>document.body.textContent.includes('سجل السندات'));assert.equal(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('إنشاء سند صرف'))),false);
+  await page.evaluate(()=>{window.filterQueries=[];const original=window.apiGet;window.apiGet=path=>{window.filterQueries.push(path);return original(path)}});
+  await field('القسم','concerts');await field('نوع المصروف','حلى');await field('طريقة الدفع','bank_transfer');await field('حالة السند','posted');
+  await page.waitForFunction(()=>window.filterQueries.some(path=>{const q=new URL('http://localhost'+path).searchParams;return q.get('department')==='concerts'&&q.get('type')==='حلى'&&q.get('method')==='bank_transfer'&&q.get('state')==='posted'}));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 }
 assert.deepEqual(errors,[]);console.log('Voucher UI passed at 1280/390px: create control, Arabic-to-Latin input, exact shares, dirty exit, draft before approval, PDF download, refund flow, and restricted employee controls.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

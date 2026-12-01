@@ -40,4 +40,13 @@ let before=JSON.stringify(records.get('expense_vouchers/v'));assert.equal((await
 response=await call('POST',{action:'settle',id:'v',input:{target:'a',revision:v.revision,mode:'refunded',reason:'refund',amount:100,refundDate:'2026-11-21',refundMethod:'نقدي'}});assert.equal(response.status,200);assert.equal((await response.json()).voucher.refunded,10000);assert.equal(records.get('concerts/a').laborCost,66.67);
 records.set('custom_roles/fixture',{permissions:{finances:['expenses_view']}});assert.equal((await call('GET',null,'?id=v')).status,200);assert.equal((await call('PRINT',{id:'v'})).status,403);
 records.set('custom_roles/fixture',{permissions:{finances:[]}});assert.equal((await call('GET',null,'?id=v')).status,403);const report=await(await call('GET',null,'?report=1')).json();assert.equal(report.rows.length,1);assert.equal('recipient'in report.rows[0],false);assert.equal('name'in report.rows[0].allocations[0],false);
+reset(['expenses_view']);assert.equal((await call('GET',null,'?types=1')).status,200);
+for(let i=0;i<30;i++)records.set('expense_vouchers/filter_'+String(i).padStart(2,'0'),{...v,id:'filter_'+String(i).padStart(2,'0'),date:'2026-11-21',department:i<25?'concerts':'general',type:i<25?'حلى خاص':'عمال',method:i<25?'bank_transfer':'cash',state:i<25?'posted':'draft'});
+let filtered=await(await call('GET',null,'?department=concerts&type=حلى&method=bank_transfer&state=posted')).json();assert.equal(filtered.rows.length,20);assert.ok(filtered.nextCursor);
+const filteredSecond=await(await call('GET',null,'?department=concerts&type=حلى&method=bank_transfer&state=posted&cursor='+encodeURIComponent(filtered.nextCursor))).json();assert.equal(filteredSecond.rows.length,5);assert.equal(new Set([...filtered.rows,...filteredSecond.rows].map(r=>r.id)).size,25);
+assert.equal((await(await call('GET',null,'?department=general&method=cash&state=draft')).json()).rows.length,5);
+for(let i=0;i<120;i++)records.set('expense_vouchers/scan_'+i,{...v,id:'scan_'+i,date:'2026-11-22',department:'general',type:'عمال',method:'cash',state:'draft'});
+records.set('expense_vouchers/older_target',{...v,id:'older_target',date:'2026-11-20',department:'contracts',type:'مصروف تاريخي',method:'mada',state:'posted'});
+assert.deepEqual((await(await call('GET',null,'?department=contracts&type=تاريخي&method=mada&state=posted')).json()).rows.map(r=>r.id),['older_target']);
+assert.equal((await call('GET',null,'?method=invalid')).status,400);
 console.log('Voucher API passed: auth, every mutation permission, date choices, draft/no cost, idempotent approval, per-concert cents, PDF guard, one-count Excel, refund limits, immutable failures and aggregate-only report.');
