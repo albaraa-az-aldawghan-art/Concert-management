@@ -55,11 +55,12 @@ export default function AdminDashboard() {
   const completed = concerts.filter((c) => normalizeStatus(c.status) === "completed").length;
   const cancelled = concerts.filter((c) => normalizeStatus(c.status) === "cancelled").length;
 
-  const totalRevenue    = concerts.reduce((s, c) => s + (c.price ?? 0), 0);
-  const totalCollected  = concerts.reduce((s, c) => s + (c.deposit ?? 0), 0);
+  const financialConcerts = concerts.filter((c) => normalizeStatus(c.status) !== "cancelled");
+  const totalRevenue    = financialConcerts.reduce((s, c) => s + (c.price ?? 0), 0);
+  const totalCollected  = financialConcerts.reduce((s, c) => s + (c.deposit ?? 0), 0);
   const totalRemaining  = totalRevenue - totalCollected;
-  const totalHall       = concerts.reduce((s, c) => s + calcHallCost(c), 0);
-  const totalTransport  = concerts.reduce((s, c) => s + (c.transportCost ?? 0), 0);
+  const totalHall       = financialConcerts.reduce((s, c) => s + calcHallCost(c), 0);
+  const totalTransport  = financialConcerts.reduce((s, c) => s + (c.transportCost ?? 0), 0);
   const collectionRate  = totalRevenue > 0 ? Math.round((totalCollected / totalRevenue) * 100) : 0;
 
   const overdueConcerts = concerts.filter((concert) => isOverdueConcert(concert));
@@ -148,8 +149,8 @@ export default function AdminDashboard() {
       {/* الملخص المالي مركزي، بينما تفاصيل الربحية تبقى داخل نشاطها. */}
       <div className="section-heading">
         <div>
-          <h2 className="section-title">الملخص المالي</h2>
-          <p className="section-description">إجماليات موحّدة للمتابعة السريعة، مع التفاصيل الكاملة في القائمة المالية.</p>
+          <h2 className="section-title">الملخص المالي للحفلات</h2>
+          <p className="section-description">إجماليات الحفلات غير الملغاة للمتابعة السريعة، مع التفاصيل الكاملة في القائمة المالية.</p>
         </div>
         {can("finances") && (
           <Link href="/admin/finances" className="text-xs font-bold text-[#1C2D50] hover:underline inline-flex items-center gap-1">
