@@ -63,7 +63,7 @@ function cleanRequest(input: RequestInput) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError("بيانات الطلب غير صحيحة");
   const id = materialId(input.operationId);
   const requestDate = materialDate(input.requestDate, "تاريخ الطلب");
-  if (!Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 30) throw new ApiError("أضف من 1 إلى 30 مادة في الطلب");
+  if (!Array.isArray(input.lines) || input.lines.length < 1) throw new ApiError("أضف مادة واحدة على الأقل إلى الطلب");
   const lines = input.lines.map(line => {
     if (line.enteredUnit !== "stock" && line.enteredUnit !== "purchase") throw new ApiError("وحدة الطلب غير صحيحة");
     return { barcode: materialId(line.barcode, "باركود المادة"), quantity: materialNumber(line.quantity, "الكمية"), enteredUnit: line.enteredUnit };
@@ -162,7 +162,7 @@ export async function receiveMaterialRequest(db: Firestore, uid: string, all: bo
   const receiptRef = db.collection(receipts).doc(hash([id, materialId(input.operationId)]));
   const receivedDate = materialDate(input.receivedDate, "تاريخ الوصول"), supplierName = text(input.supplierName, 150);
   if (!supplierName) throw new ApiError("اختر المورد");
-  if (!Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 30 || new Set(input.lines.map(l => l.barcode)).size !== input.lines.length) throw new ApiError("أضف المواد الواصلة دون تكرار");
+  if (!Array.isArray(input.lines) || input.lines.length < 1 || new Set(input.lines.map(l => l.barcode)).size !== input.lines.length) throw new ApiError("أضف المواد الواصلة دون تكرار");
   const fingerprint = hash(input);
   await runMaterialStockTransaction(db, async tx => {
     const [requestSnap, existing] = await Promise.all([tx.get(ref), tx.get(receiptRef)]);

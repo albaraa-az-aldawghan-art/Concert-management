@@ -116,6 +116,28 @@ test("material requests reserve no stock/value; manual duplicate orders accumula
   await createMaterialRequest(f.db,"owner",f.requestInput("request_2",5));assert.equal(f.item().materialOpenQuantity,15);
   const before=JSON.stringify([...f.records]);await assert.rejects(createMaterialRequest(f.db,"other",f.requestInput()));assert.equal(JSON.stringify([...f.records]),before);
 });
+
+test("requests and receipts accept more than 30 distinct raw materials without changing unit conversions", async () => {
+  const f = fixture();
+  const lines = Array.from({ length: 40 }, (_, index) => {
+    const barcode = `RAW_${index}`;
+    f.records.set(`cost_items/${barcode}`, { name: `مادة ${index}`, kind: "raw", unit: "كجم", purchaseUnit: "كيس", purchaseToIssue: 10, totalIn: 0, totalOut: 0, totalInValue: 0, minimumStock: 2 });
+    return { barcode, quantity: 2, enteredUnit: "purchase" as const };
+  });
+  await createMaterialRequest(f.db, "owner", { operationId: "bulk", requestDate: "2026-11-14", lines });
+  const request = f.records.get("cost_material_requests/bulk")!;
+  assert.equal(request.lines.length, 40);
+  assert.equal(request.lines[0].requested, 20);
+  assert.equal(f.records.get("cost_items/RAW_39")!.materialOpenQuantity, 20);
+
+  const receipt = await receiveMaterialRequest(f.db, "owner", false, false, "bulk", {
+    operationId: "bulk_receipt", receivedDate: "2026-11-15", supplierName: "المورد",
+    lines: lines.map(line => ({ ...line, quantity: 1 })),
+  });
+  assert.equal(f.records.get(`cost_material_receipts/${receipt.id}`)!.lines.length, 40);
+  assert.equal(f.records.get("cost_items/RAW_39")!.materialOpenQuantity, 10);
+  assert.equal(f.records.get("cost_items/RAW_39")!.materialPendingQuantity, 10);
+});
 test("partial arrival without invoice is held outside stock, later invoice posts exact converted cost once",async()=>{
   const f=fixture();const input=f.requestInput();input.lines[0].enteredUnit="purchase" as "stock";input.lines[0].quantity=2;
   await createMaterialRequest(f.db,"owner",input);
