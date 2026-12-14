@@ -58,6 +58,22 @@ test("every request department accepts all raw materials and department edits pr
   assert.equal(f.records.get(ref)!.assignedTo, "worker");
   assert.equal(f.item().materialOpenQuantity, 8); assert.equal(f.item().totalIn, 20); assert.equal(f.item().totalInValue, 200);
 });
+test("one request stores distinct departments for its lines and filters printing without changing quantities", async () => {
+  const f = fixture();
+  f.records.set("cost_items/OIL", { name: "زيت", kind: "raw", unit: "لتر", purchaseUnit: "عبوة", purchaseToIssue: 5, totalIn: 0, totalOut: 0, totalInValue: 0 });
+  await createMaterialRequest(f.db, "owner", { operationId: "mixed", requestDate: "2026-11-14", section: "restaurant", lines: [
+    { barcode: "RICE", quantity: 2, enteredUnit: "purchase", section: "restaurant" },
+    { barcode: "OIL", quantity: 3, enteredUnit: "purchase", section: "concerts" },
+  ] });
+  const saved = f.records.get("cost_material_requests/mixed")!;
+  assert.equal(saved.section, "general");
+  assert.deepEqual(saved.lines.map((line: MaterialRequestLine) => [line.section, line.requested]), [["restaurant", 20], ["concerts", 15]]);
+  assert.equal(f.item().materialOpenQuantity, 20);
+  assert.equal(f.records.get("cost_items/OIL")!.materialOpenQuantity, 15);
+  assert.deepEqual((await materialRequestPrintData(f.db, "owner", false, "mixed", "restaurant")).lines.map((line: MaterialRequestLine) => line.barcode), ["RICE"]);
+  assert.deepEqual((await materialRequestPrintData(f.db, "owner", false, "mixed", "concerts")).lines.map((line: MaterialRequestLine) => line.barcode), ["OIL"]);
+  assert.equal((await materialRequestPrintData(f.db, "owner", false, "mixed", "general")).lines.length, 2);
+});
 test("PDF general contains all materials; specific department filters mixed requests and supports legacy classifications without inventing ownership", async () => {
   const f = fixture();
   await createMaterialRequest(f.db, "owner", f.requestInput());
@@ -65,6 +81,7 @@ test("PDF general contains all materials; specific department filters mixed requ
   assert.equal((await materialRequestPrintData(f.db, "owner", false, "request_1", "general")).lines.length, 1);
   await classifyMaterial(f.db, "owner", "RICE", ["restaurant"]);
   // Classification can be added later, including requests created before departments existed.
+  delete f.records.get("cost_material_requests/request_1")!.lines[0].section;
   assert.equal((await materialRequestPrintData(f.db, "owner", false, "request_1", "restaurant")).lines.length, 1);
   delete f.records.get("cost_material_requests/request_1")!.lines[0].sections;
   assert.equal((await materialRequestPrintData(f.db, "owner", false, "request_1", "restaurant")).lines.length, 1);

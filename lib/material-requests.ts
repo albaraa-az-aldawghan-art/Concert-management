@@ -12,6 +12,8 @@ export function materialMatchesSection(sections: unknown, section: MaterialSecti
 }
 
 export interface MaterialRequestLine {
+  /** Requesting department, independent from the material's catalog classification. */
+  section?: MaterialSection;
   barcode: string;
   name: string;
   unit: string;

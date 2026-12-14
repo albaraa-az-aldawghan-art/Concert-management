@@ -34,7 +34,7 @@ export function MaterialRequestsExportDialog({initial,onClose}:{initial:{from:st
       downloadBlob(blob,"طلبات-المواد.xlsx");showToast("تم تنزيل ملف طلبات المواد");onClose();
     }catch(e){setError(e instanceof Error?e.message:"تعذر التصدير");}finally{lock.current=false;setExporting(false);}
   }
-  return <Modal open onClose={()=>{if(!exporting){generation.current++;onClose();}}} title="تصدير طلبات المواد إلى Excel" size="xl"><div className="space-y-5" dir="rtl">
+  return <Modal open onClose={()=>{if(!exporting){generation.current++;onClose();}}} title="تصدير طلبات المواد إلى Excel" size="xl" className="h-[100dvh] max-h-[100dvh] rounded-none sm:h-auto sm:max-h-[88vh] sm:rounded-2xl"><div className="space-y-5" dir="rtl">
     <fieldset disabled={exporting} className="space-y-3"><legend className="mb-2 text-sm font-bold text-[#1C2D50]">الفترة والفلاتر</legend>
       <Select label="الفترة حسب" value={filters.basis} onChange={e=>changeFilters({basis:e.target.value as "request"|"delivery"})}><option value="request">تاريخ الطلب</option><option value="delivery">تاريخ التوريد الفعلي</option></Select>
       <div className="grid grid-cols-2 gap-3"><Input label="من تاريخ" type="date" value={filters.from} onChange={e=>changeFilters({from:e.target.value})}/><Input label="إلى تاريخ" type="date" value={filters.to} onChange={e=>changeFilters({to:e.target.value})}/></div>

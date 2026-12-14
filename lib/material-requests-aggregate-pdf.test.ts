@@ -38,3 +38,17 @@ test("aggregate PDF uses saved request quantities, escapes text and creates expl
   assert.match(html, /2026-12-01/);
   assert.throws(() => buildMaterialRequestsAggregatePdf([record], "restaurant", ""), /لا توجد مواد/);
 });
+
+test("a mixed request keeps each material in its chosen department and omits request numbers", () => {
+  const mixed = request("mixed", "general", 3);
+  mixed.lines[0].section = "restaurant";
+  mixed.lines[1].section = "concerts";
+  mixed.lines[2].section = "contracts";
+  assert.deepEqual(materialAggregatePages([mixed], "restaurant")[0].map(row => row.line.barcode), ["mixed-0"]);
+  assert.deepEqual(materialAggregatePages([mixed], "concerts")[0].map(row => row.line.barcode), ["mixed-1"]);
+  assert.deepEqual(materialAggregatePages([mixed], "general")[0].map(row => row.section), ["restaurant", "concerts", "contracts"]);
+  const html = buildMaterialRequestsAggregatePdf([mixed], "general", "");
+  assert.ok(!html.includes("رقم الطلب"));
+  assert.ok(!html.includes("MR-mixed"));
+  assert.match(html, /colspan="7"/);
+});

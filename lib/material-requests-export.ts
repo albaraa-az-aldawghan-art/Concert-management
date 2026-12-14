@@ -22,7 +22,7 @@ export function materialExportRows(data:MaterialExportData) {
   return data.requests.flatMap(request => request.lines.map(line => {
     const arrivals = data.receipts.filter(receipt => receipt.requestId===request.id && receipt.state!=="void" && receipt.lines.some(l=>l.barcode===line.barcode));
     const dates = [...new Set(arrivals.map(r=>r.receivedDate))].sort();
-    return { number:request.number,section:MATERIAL_SECTIONS[request.section??"general"],requestDate:request.requestDate,
+    return { number:request.number,section:MATERIAL_SECTIONS[line.section??request.section??"general"],requestDate:request.requestDate,
       firstDelivery:dates[0]??"",lastDelivery:dates.at(-1)??"",deliveryDates:dates.join("، "),assignedTo:request.assignedToName||"غير موجّه",
       state:MATERIAL_STATES[request.state],source:request.source==="automatic"?"تلقائي":"يدوي",barcode:line.barcode,name:line.name,unit:line.unit,
       requested:line.requested,received:line.received,periodReceived:materialRound(arrivals.filter(r=>inMaterialPeriod(r.receivedDate,data.filters)).reduce((sum,r)=>sum+(r.lines.find(l=>l.barcode===line.barcode)?.quantity??0),0)),

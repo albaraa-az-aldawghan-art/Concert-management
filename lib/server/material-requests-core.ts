@@ -58,26 +58,28 @@ function counter(item: Row, field: string, delta: number) {
   return Math.max(0, next);
 }
 const hash = (input: unknown) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
-export type RequestInput = { operationId: string; requestDate: string; notes?: string; section?: MaterialSection; assignedTo?: string | null; lines: { barcode: string; quantity: number; enteredUnit: "stock" | "purchase" }[] };
+export type RequestInput = { operationId: string; requestDate: string; notes?: string; section?: MaterialSection; assignedTo?: string | null; lines: { barcode: string; quantity: number; enteredUnit: "stock" | "purchase"; section?: MaterialSection }[] };
 function cleanRequest(input: RequestInput) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError("بيانات الطلب غير صحيحة");
   const id = materialId(input.operationId);
   const requestDate = materialDate(input.requestDate, "تاريخ الطلب");
   if (!Array.isArray(input.lines) || input.lines.length < 1) throw new ApiError("أضف مادة واحدة على الأقل إلى الطلب");
+  const defaultSection = materialSection(input.section === undefined ? "general" : input.section);
   const lines = input.lines.map(line => {
     if (line.enteredUnit !== "stock" && line.enteredUnit !== "purchase") throw new ApiError("وحدة الطلب غير صحيحة");
-    return { barcode: materialId(line.barcode, "باركود المادة"), quantity: materialNumber(line.quantity, "الكمية"), enteredUnit: line.enteredUnit };
+    return { barcode: materialId(line.barcode, "باركود المادة"), quantity: materialNumber(line.quantity, "الكمية"), enteredUnit: line.enteredUnit, section: materialSection(line.section ?? defaultSection) };
   });
   if (new Set(lines.map(l => l.barcode)).size !== lines.length) throw new ApiError("المادة مكررة في الطلب");
   if (input.assignedTo !== undefined && input.assignedTo !== null && input.assignedTo !== "" && typeof input.assignedTo !== "string") throw new ApiError("الموظف غير صحيح");
-  return { id, requestDate, notes: text(input.notes), section: materialSection(input.section === undefined ? "general" : input.section), assignedTo: input.assignedTo ? materialId(input.assignedTo, "الموظف") : null, lines };
+  const sections = new Set(lines.map(line => line.section));
+  return { id, requestDate, notes: text(input.notes), section: sections.size === 1 ? lines[0].section : "general" as MaterialSection, assignedTo: input.assignedTo ? materialId(input.assignedTo, "الموظف") : null, lines };
 }
 function makeLine(input: RequestInput["lines"][number], item: Row | undefined): MaterialRequestLine {
   assertRaw(item);
   const factor = Number(item.purchaseToIssue) > 0 ? Number(item.purchaseToIssue) : 1;
   const requested = r2(input.quantity * (input.enteredUnit === "purchase" ? factor : 1));
   materialNumber(requested, "الكمية بعد التحويل");
-  return { barcode: input.barcode, name: item.name, unit: item.unit, purchaseUnit: item.purchaseUnit || item.unit, purchaseToIssue: factor,
+  return { barcode: input.barcode, section: input.section, name: item.name, unit: item.unit, purchaseUnit: item.purchaseUnit || item.unit, purchaseToIssue: factor,
     enteredUnit: input.enteredUnit, enteredQuantity: input.quantity, requested, received: 0, posted: 0, cancelled: 0, balanceAtRequest: balance(item), minimumAtRequest: item.minimumStock ?? 0, sections: materialSections(item.materialSections) };
 }
 export async function createMaterialRequest(db: Firestore, uid: string, input: RequestInput, canAssign = false) {
@@ -112,7 +114,7 @@ export async function editMaterialRequest(db: Firestore, uid: string, all: boole
     const snaps = await Promise.all(refs.map(r => tx.get(r)));
     const items = new Map(barcodes.map((b, i) => [b, snaps[i].data()]));
     const lines = clean.lines.map(l => makeLine(l, items.get(l.barcode)!));
-    const section = input.section === undefined ? (old.section ?? "general") : clean.section;
+    const section = clean.section;
     if (input.assignedTo !== undefined && clean.assignedTo !== (old.assignedTo ?? null)) throw new ApiError("استخدم توجيه الطلب لتغيير الموظف");
     barcodes.forEach((b, i) => {
       if (!snaps[i].exists) throw new ApiError("إحدى المواد غير موجودة");
@@ -339,10 +341,13 @@ export async function materialRequestPrintData(db: Firestore, uid: string, all: 
   const request = readRequest(await db.collection(requests).doc(materialId(id)).get()); requireMaterialOwner(request, uid, all);
   const section = sectionInput === undefined ? materialSection(request.section ?? "general") : materialSection(sectionInput);
   if (!request.lines.length) throw new ApiError("لا توجد مواد محفوظة في الطلب للطباعة");
-  if (section !== "general" && request.section && request.section !== "general" && request.section !== section) throw new ApiError("الطلب يتبع قسمًا مختلفًا عن قسم الطباعة المختار");
+  if (section !== "general" && request.section && request.section !== "general" && request.section !== section && request.lines.every(line => !line.section)) throw new ApiError("الطلب يتبع قسمًا مختلفًا عن قسم الطباعة المختار");
   // The request department is the requesting destination, so every saved line
   // belongs in its own department's printout regardless of catalog classification.
-  if (section === "general" || request.section === section) return { request, lines: request.lines, section: MATERIAL_SECTIONS[section], assignee: request.assignedToName ?? "غير موجّه" };
+  if (section === "general") return { request, lines: request.lines, section: MATERIAL_SECTIONS[section], assignee: request.assignedToName ?? "غير موجّه" };
+  const owned = request.lines.filter(line => line.section === section || (!line.section && request.section === section));
+  if (owned.length) return { request, lines: owned, section: MATERIAL_SECTIONS[section], assignee: request.assignedToName ?? "غير موجّه" };
+  if (request.lines.some(line => line.section)) throw new ApiError("لا توجد مواد تابعة للقسم المختار في هذا الطلب");
   // Classification applies to old and new requests. Quantities/names still come
   // from the saved request, never from current inventory or prices.
   const snaps = await db.getAll(...request.lines.map(line => db.collection("cost_items").doc(line.barcode)));

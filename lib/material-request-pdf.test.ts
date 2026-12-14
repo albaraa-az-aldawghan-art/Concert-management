@@ -15,3 +15,13 @@ test("material request PDF prints exact stock quantities, remaining after cancel
   assert.ok(!/[٠-٩۰-۹]/.test(html));
   assert.throws(() => buildMaterialRequestPdf(request, [], "الحفلات", "", ""), /لا توجد مواد/);
 });
+test("a mixed request PDF identifies both requesting departments", () => {
+  const mixed: MaterialRequest = { ...request, section: "general", lines: [
+    { ...request.lines[0], barcode: "RICE", section: "restaurant" },
+    { ...request.lines[0], barcode: "OIL", name: "زيت", section: "concerts" },
+  ] };
+  const html = buildMaterialRequestPdf(mixed, mixed.lines, "عام", "", "");
+  assert.match(html, /القسم: <strong>المطعم، الحفلات<\/strong>/);
+  assert.match(html, /جهة الطلب: المطعم/);
+  assert.match(html, /جهة الطلب: الحفلات/);
+});

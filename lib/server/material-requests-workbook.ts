@@ -60,7 +60,7 @@ export async function buildMaterialRequestsWorkbook(data:MaterialExportData, key
     for(const receipt of [...data.receipts].sort((a,b)=>a.receivedDate.localeCompare(b.receivedDate)||a.id.localeCompare(b.id))) {
       const request=requests.get(receipt.requestId);
       if(!request||receipt.state==="void"||(data.filters.basis==="delivery"&&!inMaterialPeriod(receipt.receivedDate,data.filters)))continue;
-      for(const line of receipt.lines)receiptSheet.addRow([request.number,MATERIAL_SECTIONS[request.section??"general"],request.assignedToName||"غير موجّه",new Date(`${receipt.receivedDate}T00:00:00Z`),receipt.supplierName,line.name,line.barcode,line.unit,line.quantity,receipt.state==="posted"?"معتمدة بالمخزون":"بانتظار الفاتورة",receipt.invoiceNumber||null,receipt.invoiceDate?new Date(`${receipt.invoiceDate}T00:00:00Z`):null,receipt.notes||null]);
+      for(const line of receipt.lines)receiptSheet.addRow([request.number,MATERIAL_SECTIONS[request.lines.find(item=>item.barcode===line.barcode)?.section??request.section??"general"],request.assignedToName||"غير موجّه",new Date(`${receipt.receivedDate}T00:00:00Z`),receipt.supplierName,line.name,line.barcode,line.unit,line.quantity,receipt.state==="posted"?"معتمدة بالمخزون":"بانتظار الفاتورة",receipt.invoiceNumber||null,receipt.invoiceDate?new Date(`${receipt.invoiceDate}T00:00:00Z`):null,receipt.notes||null]);
     }finish(receiptSheet);
   }
   return book;

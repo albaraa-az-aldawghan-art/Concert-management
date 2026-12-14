@@ -6,11 +6,11 @@ const number = (value: number) => value.toLocaleString("en-US", { maximumFractio
 
 export type AggregateMaterialRow = { request: MaterialRequest; line: MaterialRequestLine; section: MaterialSection };
 
-/** Preserve each request's saved quantities; the department is its requesting destination. */
+/** Preserve each line's saved quantities and requesting destination. */
 export function materialAggregatePages(requests: MaterialRequest[], section: MaterialSection): AggregateMaterialRow[][] {
-  const sorted = requests.filter(request => section === "general" || (request.section ?? "general") === section)
-    .sort((a, b) => sectionOrder.indexOf(a.section ?? "general") - sectionOrder.indexOf(b.section ?? "general") || b.requestDate.localeCompare(a.requestDate) || b.id.localeCompare(a.id));
-  const rows = sorted.flatMap(request => request.lines.map(line => ({ request, line, section: request.section ?? "general" })));
+  const rows = requests.flatMap(request => request.lines.map(line => ({ request, line, section: line.section ?? request.section ?? "general" })))
+    .filter(row => section === "general" || row.section === section)
+    .sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section) || b.request.requestDate.localeCompare(a.request.requestDate) || b.request.id.localeCompare(a.request.id));
   const pages: AggregateMaterialRow[][] = [];
   for (let offset = 0; offset < rows.length; offset += 40) pages.push(rows.slice(offset, offset + 40));
   return pages;
@@ -32,16 +32,15 @@ export function buildMaterialRequestsAggregatePdf(requests: MaterialRequest[], s
     th{background:#1c2d50;color:white;font-weight:700}td:nth-child(n+4),th:nth-child(n+4){text-align:center}
     td{background:#fff}.group td{background:#e7edf7;font-weight:700;font-size:9px;padding:2px 4px}
     .num{font-family:Arial,sans-serif;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
-    .reference{font:6px Arial,sans-serif;direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
     tbody tr:nth-child(even):not(.group) td{background:#f8fafc}
     .footer{margin-top:4px;color:#64748b;font-size:6px}
   </style></head><body>${pages.map((page, pageIndex) => {
     let previousSection: MaterialSection | null = null;
     const body = page.map(({ request, line, section: rowSection }) => {
-      const heading = rowSection !== previousSection ? `<tr class="group"><td colspan="8">${rowSection === "general" ? "عام" : escape(MATERIAL_SECTIONS[rowSection])}</td></tr>` : "";
+      const heading = rowSection !== previousSection ? `<tr class="group"><td colspan="7">${rowSection === "general" ? "عام" : escape(MATERIAL_SECTIONS[rowSection])}</td></tr>` : "";
       previousSection = rowSection;
-      return `${heading}<tr><td class="reference">${escape(request.number)}</td><td class="num">${escape(request.requestDate)}</td><td>${escape(line.name)}</td><td>${escape(line.unit)}</td><td class="num">${number(line.requested)}</td><td class="num">${number(line.received)}</td><td class="num">${number(materialRemaining(line))}</td><td class="num">${number(line.cancelled)}</td></tr>`;
+      return `${heading}<tr><td class="num">${escape(request.requestDate)}</td><td>${escape(line.name)}</td><td>${escape(line.unit)}</td><td class="num">${number(line.requested)}</td><td class="num">${number(line.received)}</td><td class="num">${number(materialRemaining(line))}</td><td class="num">${number(line.cancelled)}</td></tr>`;
     }).join("");
-    return `<section class="sheet"><header><div><h1>تقرير طلبات المواد المجمع</h1><div class="meta">${section === "general" ? "جميع الأقسام" : escape(MATERIAL_SECTIONS[section])}${periodLabel} · ${requestCount} طلب · ${rows.length} صنف</div></div><div class="meta num">${pageIndex + 1} / ${pages.length}</div></header><table><colgroup><col style="width:18%"><col style="width:12%"><col style="width:30%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"></colgroup><thead><tr><th>رقم الطلب</th><th>تاريخ الطلب</th><th>المادة</th><th>الوحدة</th><th>المطلوب</th><th>الواصل</th><th>المتبقي</th><th>الملغى</th></tr></thead><tbody>${body}</tbody></table><div class="footer">الكميات من الطلبات المحفوظة، بوحدة المخزون. عدد الأصناف في هذه الصفحة: ${page.length} من 40.</div></section>`;
+    return `<section class="sheet"><header><div><h1>تقرير طلبات المواد المجمع</h1><div class="meta">${section === "general" ? "جميع الأقسام" : escape(MATERIAL_SECTIONS[section])}${periodLabel} · ${requestCount} طلب · ${rows.length} صنف</div></div><div class="meta num">${pageIndex + 1} / ${pages.length}</div></header><table><colgroup><col style="width:14%"><col style="width:34%"><col style="width:10%"><col style="width:10.5%"><col style="width:10.5%"><col style="width:10.5%"><col style="width:10.5%"></colgroup><thead><tr><th>تاريخ الطلب</th><th>المادة</th><th>الوحدة</th><th>المطلوب</th><th>الواصل</th><th>المتبقي</th><th>الملغى</th></tr></thead><tbody>${body}</tbody></table><div class="footer">الكميات من الطلبات المحفوظة، بوحدة المخزون. عدد الأصناف في هذه الصفحة: ${page.length} من 40.</div></section>`;
   }).join("")}</body></html>`;
 }

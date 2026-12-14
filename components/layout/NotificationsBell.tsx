@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { MATERIAL_SECTIONS, type MaterialSection } from "@/lib/material-requests";
@@ -9,6 +10,7 @@ import { MATERIAL_SECTIONS, type MaterialSection } from "@/lib/material-requests
 type Notice = { id: string; kind: "material_request"; requestId: string; number: string; section: MaterialSection; createdAt: string; readAt: string | null };
 
 export function NotificationsBell() {
+  const router = useRouter();
   const { appUser } = useAuth();
   const [rows, setRows] = useState<Notice[]>([]);
   const [open, setOpen] = useState(false);
@@ -52,7 +54,7 @@ export function NotificationsBell() {
     {open && <div className="absolute left-0 top-12 z-50 w-[min(88vw,360px)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold">الإشعارات</div>
       <div className="max-h-80 overflow-y-auto">{error && <p className="p-4 text-sm text-red-700">{error}</p>}{!rows.length && !error && <p className="p-4 text-sm text-slate-500">لا توجد إشعارات.</p>}
-        {rows.map(row => <a key={row.id} href={`/admin/costs/material-requests?request=${encodeURIComponent(row.requestId)}`} onClick={async event => { event.preventDefault(); await markRead(row); window.location.assign(event.currentTarget.href); }} className={`block border-b border-slate-100 px-4 py-3 text-sm hover:bg-slate-50 ${row.readAt ? "text-slate-500" : "bg-blue-50/60 font-bold text-[#1C2D50]"}`}>
+        {rows.map(row => <a key={row.id} href={`/admin/costs/material-requests?request=${encodeURIComponent(row.requestId)}`} onClick={event => { event.preventDefault(); const destination = event.currentTarget.getAttribute("href")!; void markRead(row); if (window.location.pathname === "/admin/costs/material-requests") window.dispatchEvent(new CustomEvent("material-request-open", { detail: row.requestId })); router.push(destination); }} className={`block border-b border-slate-100 px-4 py-3 text-sm hover:bg-slate-50 ${row.readAt ? "text-slate-500" : "bg-blue-50/60 font-bold text-[#1C2D50]"}`}>
           <span className="block">طلب مواد موجّه إليك · {MATERIAL_SECTIONS[row.section] ?? "عام"}</span><span className="mt-1 block text-xs" dir="ltr">{row.number}</span>
         </a>)}
       </div>

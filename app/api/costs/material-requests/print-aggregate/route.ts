@@ -27,11 +27,11 @@ export async function POST(req: NextRequest) {
         const result = await listMaterialRequests(caller.db, caller.uid, caller.feat("costs", "mat_view_all"), { ...filters, cursor: cursor ?? undefined }, 200);
         scanned += result.rows.length;
         if (scanned > 2000) throw new ApiError("تجاوزت النتائج 2000 طلب؛ ضيّق الفترة أو البحث ثم أعد التصدير");
-        requests.push(...(result.rows as MaterialRequest[]).filter(request => section === "general" || (request.section ?? "general") === section));
-        if (requests.reduce((total, request) => total + request.lines.length, 0) > 1200) throw new ApiError("تجاوزت النتائج 1200 صنف؛ ضيّق الفترة أو البحث ثم أعد التصدير");
+        requests.push(...(result.rows as MaterialRequest[]).filter(request => section === "general" || request.lines.some(line => (line.section ?? request.section ?? "general") === section)));
+        if (requests.reduce((total, request) => total + request.lines.filter(line => section === "general" || (line.section ?? request.section ?? "general") === section).length, 0) > 1200) throw new ApiError("تجاوزت النتائج 1200 صنف؛ ضيّق الفترة أو البحث ثم أعد التصدير");
         cursor = result.nextCursor;
       } while (cursor);
-      if (!requests.some(request => request.lines.length)) throw new ApiError("لا توجد مواد في الطلبات المطابقة للقسم والفلاتر");
+      if (!requests.some(request => request.lines.some(line => section === "general" || (line.section ?? request.section ?? "general") === section))) throw new ApiError("لا توجد مواد في الطلبات المطابقة للقسم والفلاتر");
       const pdf = await renderMaterialRequestsAggregatePdf(requests, section, { from: filters.from, to: filters.to });
       return new NextResponse(pdf as unknown as BodyInit, { headers: {
         "Content-Type": "application/pdf", "Cache-Control": "no-store",
