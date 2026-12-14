@@ -13,7 +13,8 @@ export async function POST(req: NextRequest) {
       require_(caller, "costs", "mat_print", "طباعة طلب المواد");
       if (!["mat_view", "mat_view_all", "mat_create"].some(key => caller.feat("costs", key))) throw new ApiError("لا تملك صلاحية عرض طلب المواد", 403);
       const body = await req.json();
-      const data = await materialRequestPrintData(caller.db, caller.uid, caller.feat("costs", "mat_view_all"), body?.id, body?.section);
+      // A single request already has a destination department; print every saved line directly.
+      const data = await materialRequestPrintData(caller.db, caller.uid, caller.feat("costs", "mat_view_all"), body?.id, undefined);
       const pdf = await renderMaterialRequestPdf(data.request, data.lines, data.section, data.assignee);
       return new NextResponse(pdf as unknown as BodyInit, { headers: {
         "Content-Type": "application/pdf", "Cache-Control": "no-store",

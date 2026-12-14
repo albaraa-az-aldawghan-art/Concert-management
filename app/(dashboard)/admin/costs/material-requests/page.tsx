@@ -79,9 +79,10 @@ export default function MaterialRequestsPage() {
   const [employeesBusy, setEmployeesBusy] = useState(false);
   const [employeesError, setEmployeesError] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
-  const [printRequest, setPrintRequest] = useState<MaterialRequest | null>(null);
-  const [printSection, setPrintSection] = useState<MaterialSection>("general");
   const [printing, setPrinting] = useState(false);
+  const [aggregateOpen, setAggregateOpen] = useState(false);
+  const [aggregateSection, setAggregateSection] = useState<MaterialSection>("general");
+  const [aggregatePrinting, setAggregatePrinting] = useState(false);
   const [excelOpen,setExcelOpen] = useState(false);
 
   useEffect(() => { const timer = setTimeout(() => setFilters(f => f.q === search.trim() ? f : { ...f, q: search.trim() }), 350); return () => clearTimeout(timer); }, [search]);
@@ -133,20 +134,32 @@ export default function MaterialRequestsPage() {
     catch (e) { setEmployees([]); setEmployeesError(e instanceof Error ? e.message : "تعذر تحميل الموظفين"); }
     finally { setEmployeesBusy(false); }
   }
-  async function printPdf() {
-    if (!printRequest || printing) return;
+  async function printPdf(request: MaterialRequest) {
+    if (printing) return;
     setPrinting(true);
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error("انتهت الجلسة — أعد تسجيل الدخول");
-      const response = await fetch(`${ENDPOINT}/print`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ id: printRequest.id, section: printSection }) });
+      const response = await fetch(`${ENDPOINT}/print`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ id: request.id }) });
       if (!response.ok) { const data = await response.json(); throw new Error(data.error || "تعذرت طباعة الطلب"); }
-      downloadBlob(await response.blob(), `طلب-مواد-${printRequest.requestDate}.pdf`);
-      setPrintRequest(null); showToast("تم تنزيل طلب المواد PDF");
+      downloadBlob(await response.blob(), `طلب-مواد-${request.requestDate}.pdf`);
+      showToast("تم تنزيل طلب المواد PDF");
     } catch (e) { showToast(e instanceof Error ? e.message : "تعذرت الطباعة", "error"); }
     finally { setPrinting(false); }
   }
-  function openPrint(request: MaterialRequest) { setPrintRequest(request); setPrintSection(request.section ?? "general"); }
+  async function printAggregate() {
+    if (aggregatePrinting) return;
+    setAggregatePrinting(true);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("انتهت الجلسة — أعد تسجيل الدخول");
+      const response = await fetch(`${ENDPOINT}/print-aggregate`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ section: aggregateSection, filters }) });
+      if (!response.ok) { const data = await response.json(); throw new Error(data.error || "تعذر إنشاء التقرير المجمع"); }
+      downloadBlob(await response.blob(), `طلبات-المواد-المجمعة-${today()}.pdf`);
+      setAggregateOpen(false); showToast("تم تنزيل التقرير المجمع PDF");
+    } catch (e) { showToast(e instanceof Error ? e.message : "تعذر إنشاء التقرير المجمع", "error"); }
+    finally { setAggregatePrinting(false); }
+  }
   function openForm(next: FormKind, receipt?: MaterialReceipt) {
     operation.current = crypto.randomUUID(); setKind(next); setDate(today()); setInvoiceDate(today()); setNotes(""); setReason(""); setChoiceSearch(""); setPick(""); setSupplier(""); setNewSupplier(""); setInvoiceNumber(""); setWithInvoice(next === "invoice"); setReceiptTarget(receipt ?? null);
     if (next === "create" || next === "edit" || next === "policy" || next === "classify") void loadChoices();
@@ -228,21 +241,21 @@ export default function MaterialRequestsPage() {
         <div className="flex items-end gap-2"><Button variant="outline" disabled={busy} onClick={() => void load(cursor)} aria-label="تحديث الطلبات"><RefreshCw size={16}/></Button><Button variant="ghost" onClick={() => { setSearch(""); setFilters({ q:"",state:"",from:"",to:"" }); }}>مسح الفلاتر</Button></div>
       </div>
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4"><h2 className="font-bold text-[#1C2D50]">متابعة الطلبات</h2>{allowed("mat_export")&&<Button variant="outline" size="sm" onClick={()=>setExcelOpen(true)}>تصدير Excel</Button>}<span className="text-xs text-slate-500">{allowed("mat_view_all") ? "جميع الطلبات" : "طلباتي والموجّهة إليّ"} · صفحة {number(history.length + 1)}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4"><h2 className="font-bold text-[#1C2D50]">متابعة الطلبات</h2><div className="flex flex-wrap gap-2">{allowed("mat_print")&&<Button variant="outline" size="sm" onClick={()=>setAggregateOpen(true)}><Printer size={15}/> PDF مجمّع</Button>}{allowed("mat_export")&&<Button variant="outline" size="sm" onClick={()=>setExcelOpen(true)}>تصدير Excel</Button>}</div><span className="text-xs text-slate-500">{allowed("mat_view_all") ? "جميع الطلبات" : "طلباتي والموجّهة إليّ"} · صفحة {number(history.length + 1)}</span></div>
         {busy ? <p className="p-10 text-center text-slate-500" role="status">جارٍ تحميل الطلبات…</p> : error ? <p className="p-6 text-red-700" role="alert">{error}</p> : !rows.length ? <div className="p-10 text-center text-slate-500"><ClipboardList className="mx-auto mb-3 text-slate-300" size={35}/><p>لا توجد طلبات مطابقة للفلاتر.</p></div> : <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr>{["الطلب / المواد","القسم / الموظف","تاريخ الطلب","المصدر","الحالة","آخر وصول","الإجراءات"].map(t => <th key={t} className="px-4 py-3" style={{textAlign:t==="الطلب / المواد"?"right":"center"}}>{t}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">{rows.map(row => <tr key={row.id} className="hover:bg-slate-50/80">
             <td className="max-w-[300px] px-4 py-4"><p className="break-all text-xs font-bold text-[#1C2D50]" dir="ltr">{row.number}</p><p className="mt-1 truncate text-slate-700">{row.lines.map(l => l.name).join("، ")}</p><p className="mt-1 text-xs text-slate-400">{number(row.lines.length)} مادة</p></td>
             <td className="max-w-[180px] px-3 text-center"><p>{MATERIAL_SECTIONS[row.section ?? "general"]}</p><p className="mt-1 break-words text-xs text-slate-500">{row.assignedToName || "غير موجّه"}</p></td>
             <td className="px-4 text-center tabular-nums" dir="ltr">{row.requestDate}</td><td className="px-4 text-center">{row.source === "automatic" ? "تلقائي" : "يدوي"}</td><td className="px-4 text-center"><State value={row.state}/></td><td className="px-4 text-center tabular-nums" dir="ltr">{row.lastReceivedAt ?? "—"}</td>
-            <td className="px-4 text-center"><div className="flex flex-wrap justify-center gap-2"><Button size="sm" variant="outline" disabled={detailBusy} onClick={() => void openDetail(row.id)}>فتح الطلب</Button>{allowed("mat_print") && <Button size="sm" variant="outline" onClick={() => openPrint(row)}><Printer size={15}/> PDF</Button>}</div></td>
+            <td className="px-4 text-center"><div className="flex flex-wrap justify-center gap-2"><Button size="sm" variant="outline" disabled={detailBusy} onClick={() => void openDetail(row.id)}>فتح الطلب</Button>{allowed("mat_print") && <Button size="sm" variant="outline" disabled={printing} onClick={() => void printPdf(row)}><Printer size={15}/> PDF</Button>}</div></td>
           </tr>)}</tbody></table></div>}
         <div className="flex justify-between gap-3 border-t border-slate-100 p-4"><Button variant="outline" disabled={busy || !history.length} onClick={() => { const prev=history.at(-1)!; setHistory(h=>h.slice(0,-1)); void load(prev); }}><ArrowRight size={15}/> السابق</Button><span className="self-center text-xs text-slate-500">حتى 20 طلبًا في الصفحة</span><Button variant="outline" disabled={busy || !nextCursor} onClick={() => { setHistory(h=>[...h,cursor]); void load(nextCursor!); }}>التالي <ArrowLeft size={15}/></Button></div>
       </section>
     </>}
     <Modal open={!!detail && !kind} onClose={() => { if (!detailBusy) { detailGeneration.current++; setDetail(null); } }} title="تفاصيل طلب المواد" size="xl" className="sm:max-w-6xl">
       {detail && <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-900"><span>القسم: {MATERIAL_SECTIONS[detail.request.section ?? "general"]}</span><span>موجّه إلى: <strong>{detail.request.assignedToName || "غير موجّه"}</strong></span><div className="flex flex-wrap gap-2">{allowed("mat_assign") && <Button size="sm" variant="outline" onClick={() => openForm("assign")}><UserRoundCheck size={15}/> توجيه الطلب</Button>}{allowed("mat_print") && <Button size="sm" variant="outline" onClick={() => openPrint(detail.request)}><Printer size={15}/> طباعة PDF</Button>}</div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-900"><span>القسم: {MATERIAL_SECTIONS[detail.request.section ?? "general"]}</span><span>موجّه إلى: <strong>{detail.request.assignedToName || "غير موجّه"}</strong></span><div className="flex flex-wrap gap-2">{allowed("mat_assign") && <Button size="sm" variant="outline" onClick={() => openForm("assign")}><UserRoundCheck size={15}/> توجيه الطلب</Button>}{allowed("mat_print") && <Button size="sm" variant="outline" disabled={printing} onClick={() => void printPdf(detail.request)}><Printer size={15}/> طباعة PDF</Button>}</div></div>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="max-w-full break-all text-sm font-bold text-[#1C2D50]" dir="ltr">{detail.request.number}</p><p className="mt-1 text-xs text-slate-500">تاريخ الطلب: <span dir="ltr">{detail.request.requestDate}</span> · {detail.request.source === "automatic" ? "طلب تلقائي" : "طلب يدوي"}</p></div><State value={detail.request.state}/></div>
         {detail.request.notes && <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{detail.request.notes}</p>}
         <div className="flex flex-wrap gap-2">{allowed("mat_receive") && detail.request.lines.some(l=>materialRemaining(l)>0 && !l.cancelled) && <Button onClick={()=>openForm("receive")}><Package size={16}/> تسجيل وصول مواد</Button>}{allowed("mat_edit") && detail.request.state === "open" && <Button variant="outline" onClick={()=>openForm("edit")}>تعديل الطلب</Button>}{allowed("mat_cancel") && detail.request.lines.some(l=>materialRemaining(l)>0) && <Button variant="ghost" onClick={()=>openForm("cancel")}>إلغاء المتبقي</Button>}<Button variant="ghost" disabled={detailBusy} onClick={()=>void openDetail(detail.request.id)}><RefreshCw size={14}/> تحديث الرصيد</Button></div>
@@ -289,8 +302,8 @@ export default function MaterialRequestsPage() {
         <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4"><Button type="button" variant="ghost" disabled={saving} onClick={()=>setKind(null)}>رجوع</Button><Button type="submit" loading={saving} disabled={choicesBusy||((kind==="create"||kind==="assign")&&allowed("mat_assign")&&(employeesBusy||!!employeesError))||(kind==="receive"&&(suppliersBusy||!!suppliersError))}>{kind==="receive"&&!withInvoice?<><Clock3 size={16}/> حفظ الوصول بانتظار الفاتورة</>:kind==="invoice"?<><CheckCircle2 size={16}/> اعتماد الفاتورة وإضافة المخزون</>:"حفظ"}</Button></div>
       </form>}
     </Modal>
-    <Modal open={!!printRequest} onClose={() => { if (!printing) setPrintRequest(null); }} title="طباعة طلب المواد PDF">
-      {printRequest && <div className="space-y-4"><p className="break-all text-xs text-slate-500" dir="ltr">{printRequest.number}</p><Select label="القسم المطلوب طباعته" value={printSection} disabled={printing} onChange={e => setPrintSection(e.target.value as MaterialSection)}>{Object.entries(MATERIAL_SECTIONS).filter(([key]) => key === "general" || !printRequest.section || printRequest.section === "general" || printRequest.section === key).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</Select><p className="text-sm leading-6 text-slate-500">يطبع المواد التابعة للقسم المختار من هذا الطلب فقط. عام يطبع جميع مواد الطلب. يشمل بيانات الموظف والتاريخ وكميات الطلب والوصول والمتبقي.</p><Button onClick={() => void printPdf()} loading={printing}><Printer size={16}/> تنزيل PDF</Button></div>}
+    <Modal open={aggregateOpen} onClose={() => { if (!aggregatePrinting) setAggregateOpen(false); }} title="تصدير طلبات المواد PDF">
+      <div className="space-y-4"><p className="text-sm leading-6 text-slate-500">يشمل التقرير جميع الطلبات المطابقة للفلاتر، عبر كل الصفحات. تُرتَّب المواد حسب قسم الطلب، وبحد 40 صنفًا في كل صفحة.</p><Select label="قسم الطلبات" value={aggregateSection} disabled={aggregatePrinting} onChange={e => setAggregateSection(e.target.value as MaterialSection)}>{Object.entries(MATERIAL_SECTIONS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</Select><Button onClick={() => void printAggregate()} loading={aggregatePrinting}><Printer size={16}/> تنزيل PDF مجمّع</Button></div>
     </Modal>
   </div>;
 }

@@ -25,6 +25,9 @@ test("department classification is explicit and many-to-many, and assignments gr
   assert.deepEqual((await listMaterialRequests(f.db, "worker", false, {}, 20, true)).rows.map(row => row.id), ["request_1"]);
   assert.equal((await listMaterialRequests(f.db, "stranger", false, {}, 20, true)).rows.length, 0);
   assert.equal((await materialRequestPrintData(f.db, "worker", false, "request_1", "restaurant")).lines.length, 1);
+  const directPrint = await materialRequestPrintData(f.db, "worker", false, "request_1", undefined);
+  assert.equal(directPrint.section, "المطعم");
+  assert.equal(directPrint.lines[0].requested, 10);
   await assert.rejects(materialRequestPrintData(f.db, "stranger", false, "request_1", "general"), /صلاحية/);
   await assert.rejects(materialRequestPrintData(f.db, "worker", false, "request_1", "contracts"), /قسم/);
   await assert.rejects(assignMaterialRequest(f.db, "owner", false, "request_1", "missing", request.updatedAt), /الموظف/);

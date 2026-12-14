@@ -336,8 +336,8 @@ export async function assignMaterialRequest(db: Firestore, uid: string, all: boo
 
 /** Read only this request, then apply the department filter before rendering. */
 export async function materialRequestPrintData(db: Firestore, uid: string, all: boolean, id: string, sectionInput: unknown) {
-  const section = materialSection(sectionInput);
   const request = readRequest(await db.collection(requests).doc(materialId(id)).get()); requireMaterialOwner(request, uid, all);
+  const section = sectionInput === undefined ? materialSection(request.section ?? "general") : materialSection(sectionInput);
   if (!request.lines.length) throw new ApiError("لا توجد مواد محفوظة في الطلب للطباعة");
   if (section !== "general" && request.section && request.section !== "general" && request.section !== section) throw new ApiError("الطلب يتبع قسمًا مختلفًا عن قسم الطباعة المختار");
   // The request department is the requesting destination, so every saved line
