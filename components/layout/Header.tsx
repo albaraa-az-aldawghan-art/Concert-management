@@ -4,6 +4,7 @@
 import React from "react";
 import { usePathname } from "next/navigation";
 import { CalendarDays } from "lucide-react";
+import { NotificationsBell } from "@/components/layout/NotificationsBell";
 
 const pageTitles: Record<string, string> = {
   "/admin": "لوحة التحكم",
@@ -73,14 +74,14 @@ export function Header() {
           <h1 className="text-sm sm:text-lg font-extrabold text-slate-900 truncate">{getTitle()}</h1>
         </div>
       </div>
-      <div className="text-xs font-semibold text-slate-600 hidden sm:flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 shadow-sm tabular-nums-auto">
+      <div className="flex items-center gap-2"><NotificationsBell /><div className="text-xs font-semibold text-slate-600 hidden sm:flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 shadow-sm tabular-nums-auto">
         <CalendarDays size={14} className="text-[#1C2D50]" />
         {(() => {
           const d = new Date();
           const weekday = d.toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { weekday: "long" });
           return `${weekday}، ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
         })()}
-      </div>
+      </div></div>
     </header>
   );
 }

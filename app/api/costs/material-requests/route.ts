@@ -5,26 +5,29 @@ import { createMaterialRequest, editMaterialRequest, cancelMaterialRequest, rece
 export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   return handle(async () => {
-    const caller = await requireCaller(req); requirePage(caller, "costs", "طلبات المواد");
+    const caller = await requireCaller(req);
     const p = req.nextUrl.searchParams;
     const can = (key: string) => caller.feat("costs", key);
     if (p.get("employees") === "1") {
+      requirePage(caller, "costs", "طلبات المواد");
       require_(caller, "costs", "mat_assign", "اختيار الموظف الموجّه إليه طلب المواد");
       return { employees: await listMaterialEmployees(caller.db) };
     }
     if (p.get("suppliers") === "1") {
+      requirePage(caller, "costs", "طلبات المواد");
       if (!can("mat_receive") && !can("mat_invoice")) throw new ApiError("لا تملك صلاحية اختيار المورد", 403);
       const saved = await caller.db.collection("cost_settings").doc("suppliers").get();
       return { names: Array.isArray(saved.data()?.names) ? saved.data()!.names : [] };
     }
     if (p.get("choices") === "1") {
+      requirePage(caller, "costs", "طلبات المواد");
       if (!["mat_view","mat_view_all","mat_create","mat_receive","mat_auto","mat_classify"].some(can)) throw new ApiError("لا تملك صلاحية عرض مواد الطلب", 403);
       return { items: await listMaterialChoices(caller.db) };
     }
-    if (!["mat_view","mat_view_all","mat_create"].some(can)) throw new ApiError("لا تملك صلاحية عرض طلبات المواد", 403);
-    const all = can("mat_view_all");
-    if (p.has("id")) return getMaterialRequest(caller.db, caller.uid, all, can("mat_price"), materialId(p.get("id")), p.get("receiptCursor") ?? undefined);
-    return listMaterialRequests(caller.db, caller.uid, all, { state: p.get("state") ?? undefined, q: p.get("q") ?? undefined, from: p.get("from") ?? undefined, to: p.get("to") ?? undefined, cursor: p.get("cursor") ?? undefined });
+    const assignedOnly = !caller.can("costs") || !["mat_view","mat_view_all","mat_create"].some(can);
+    const all = !assignedOnly && can("mat_view_all");
+    if (p.has("id")) return getMaterialRequest(caller.db, caller.uid, all, !assignedOnly && can("mat_price"), materialId(p.get("id")), p.get("receiptCursor") ?? undefined, assignedOnly);
+    return listMaterialRequests(caller.db, caller.uid, all, { state: p.get("state") ?? undefined, q: p.get("q") ?? undefined, from: p.get("from") ?? undefined, to: p.get("to") ?? undefined, cursor: p.get("cursor") ?? undefined }, 20, assignedOnly);
   });
 }
 export async function POST(req: NextRequest) {

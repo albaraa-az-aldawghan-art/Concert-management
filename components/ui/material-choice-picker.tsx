@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
-import { materialSearchKey, type MaterialChoice } from "@/lib/material-requests";
+import { MATERIAL_SECTIONS, materialSearchKey, materialSections, type MaterialChoice } from "@/lib/material-requests";
 
 /** Search and select in one field. A typed name is never treated as a selected ID. */
 export function MaterialChoicePicker({ items, value, onChange, disabled = false }: {
@@ -56,6 +56,7 @@ export function MaterialChoicePicker({ items, value, onChange, disabled = false 
           className={`w-full px-3 py-2.5 text-right text-sm ${index === activeIndex ? "bg-[#EEF1F7]" : "hover:bg-slate-50"}`}>
           <span className="block break-words font-semibold text-[#1C2D50]">{item.name}</span>
           <span className="mt-0.5 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span dir="ltr">{item.id}</span><span>الرصيد: {item.balance.toLocaleString("en-US", { maximumFractionDigits: 2 })} {item.unit}</span></span>
+          <span className="mt-1 block text-xs text-slate-500">تصنيف المادة: {materialSections(item.sections).map(section => MATERIAL_SECTIONS[section]).join("، ") || "غير مصنّفة"}</span>
         </button></li>)}
         {!matches.length && <li role="presentation" className="p-4 text-center text-sm text-slate-500">{query ? "لا توجد مواد مطابقة للبحث" : "لا توجد مواد متاحة للإضافة"}</li>}
       </ul>

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Firestore } from "firebase-admin/firestore";
-import { createMaterialRequest, editMaterialRequest, receiveMaterialRequest, postMaterialInvoice, voidMaterialReceipt, cancelMaterialRequest, setMaterialPolicy, requireMaterialOwner, getMaterialRequest, materialDate, materialNumber, classifyMaterial, assignMaterialRequest, materialRequestPrintData } from "./material-requests-core";
+import { createMaterialRequest, editMaterialRequest, receiveMaterialRequest, postMaterialInvoice, voidMaterialReceipt, cancelMaterialRequest, setMaterialPolicy, requireMaterialOwner, getMaterialRequest, listMaterialRequests, materialDate, materialNumber, classifyMaterial, assignMaterialRequest, materialRequestPrintData } from "./material-requests-core";
 import { svcAddStoreDamage, svcDeleteIncoming } from "./costs-core";
 import { automaticMaterialQuantity, materialState, type MaterialRequestLine } from "../material-requests";
 
@@ -17,10 +17,13 @@ test("department classification is explicit and many-to-many, and assignments gr
   await createMaterialRequest(f.db, "owner", input, true);
   const request = f.records.get("cost_material_requests/request_1")!;
   assert.equal(request.assignedToName, "أحمد");
+  assert.equal(f.records.get("users/worker/notifications/request_1")?.requestId, "request_1");
   assert.deepEqual(request.lines[0].sections, ["restaurant", "concerts"]);
   assert.doesNotThrow(() => requireMaterialOwner({ createdBy: request.createdBy, assignedTo: request.assignedTo }, "worker", false));
   assert.throws(() => requireMaterialOwner({ createdBy: request.createdBy, assignedTo: request.assignedTo }, "stranger", false));
   assert.equal((await getMaterialRequest(f.db, "worker", false, false, "request_1")).request.assignedTo, "worker");
+  assert.deepEqual((await listMaterialRequests(f.db, "worker", false, {}, 20, true)).rows.map(row => row.id), ["request_1"]);
+  assert.equal((await listMaterialRequests(f.db, "stranger", false, {}, 20, true)).rows.length, 0);
   assert.equal((await materialRequestPrintData(f.db, "worker", false, "request_1", "restaurant")).lines.length, 1);
   await assert.rejects(materialRequestPrintData(f.db, "stranger", false, "request_1", "general"), /صلاحية/);
   await assert.rejects(materialRequestPrintData(f.db, "worker", false, "request_1", "contracts"), /قسم/);
@@ -28,8 +31,12 @@ test("department classification is explicit and many-to-many, and assignments gr
   await assert.rejects(assignMaterialRequest(f.db, "owner", false, "request_1", null, "stale"), /تغيّر/);
   f.records.set("users/second", { name: "محمد" });
   await assignMaterialRequest(f.db, "owner", false, "request_1", "second", request.updatedAt);
+  assert.equal(f.records.has("users/worker/notifications/request_1"), false);
+  assert.equal(f.records.get("users/second/notifications/request_1")?.number, request.number);
   await assert.rejects(getMaterialRequest(f.db, "worker", false, false, "request_1"), /صلاحية/);
   assert.equal((await getMaterialRequest(f.db, "second", false, false, "request_1")).request.assignedToName, "محمد");
+  assert.equal((await listMaterialRequests(f.db, "worker", false, {}, 20, true)).rows.length, 0);
+  await assert.rejects(getMaterialRequest(f.db, "owner", false, false, "request_1", undefined, true), /صلاحية/);
 });
 test("every request department accepts all raw materials and department edits preserve quantities, stock and assignment", async () => {
   const f = fixture();
@@ -66,7 +73,7 @@ function fixture() {
   const records = new Map<string, Data>([["cost_items/RICE", { name:"أرز",kind:"raw",unit:"كجم",purchaseUnit:"كيس",purchaseToIssue:10,totalIn:20,totalOut:0,totalInValue:200,minimumStock:5 }], ["cost_items/SALE",{name:"منتج",kind:"sale",unit:"حبة",totalIn:0,totalOut:0}]]);
   let sequence = 0, reads = 0, wrote = false;
   const snapshot = (path: string) => ({ id:path.split("/").at(-1)!,ref:reference(path),exists:records.has(path),data:()=>records.has(path)?{...records.get(path)!}:undefined });
-  const reference = (path: string): any => ({ path,id:path.split("/").at(-1)!,get:async()=>snapshot(path) });
+  const reference = (path: string): any => ({ path,id:path.split("/").at(-1)!,get:async()=>snapshot(path),collection:(name:string)=>query(`${path}/${name}`) });
   const query = (name: string, conditions: [string,string,unknown][] = []): any => ({
     path:name,
     doc:(id?:string)=>reference(`${name}/${id??`auto_${++sequence}`}`),

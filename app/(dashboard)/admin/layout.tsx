@@ -16,7 +16,10 @@ export default function AdminGuardLayout({ children }: { children: React.ReactNo
   if (loading || !appUser) return null;
 
   const page = pageKeyFromPath(pathname);
-  const allowed = appUser.role === "admin" || (page !== null && can(page));
+  // Employees can open an assigned material request from its notification;
+  // the material-requests API restricts them to their own assignments.
+  const assignedMaterialRoute = pathname === "/admin/costs/material-requests";
+  const allowed = assignedMaterialRoute || appUser.role === "admin" || (page !== null && can(page));
 
   if (!allowed) {
     return (
@@ -37,7 +40,7 @@ export default function AdminGuardLayout({ children }: { children: React.ReactNo
   // "View only" = the page is granted but not a single capability inside it
   const pageDef = page !== null ? PERMISSION_PAGES.find((p) => p.key === page) : null;
   const viewOnly =
-    appUser.role === "custom" &&
+    appUser.role === "custom" && !assignedMaterialRoute &&
     pageDef != null &&
     !pageDef.features.some((f) => feat(pageDef.key, f.key));
 

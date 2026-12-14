@@ -95,6 +95,7 @@ export async function createMaterialRequest(db: Firestore, uid: string, input: R
     const assignedToName = clean.assignedTo ? employeeName(await tx.get(db.collection("users").doc(clean.assignedTo))) : null;
     const number = `MR-${ref.id}`, stamp = now();
     tx.create(ref, { number, source: "manual", state: "open", createdBy: uid, requestDate: clean.requestDate, notes: clean.notes, section: clean.section, assignedTo: clean.assignedTo, assignedToName, createdAt: stamp, updatedAt: stamp, lastReceivedAt: null, lines, operationHash: fingerprint, searchKeys: materialSearchKeys(number, lines) });
+    if (clean.assignedTo) tx.set(db.collection("users").doc(clean.assignedTo).collection("notifications").doc(ref.id), { kind: "material_request", requestId: ref.id, number, section: clean.section, createdAt: stamp, readAt: null });
     lines.forEach((l, i) => tx.update(itemRefs[i], { materialOpenQuantity: counter(snaps[i].data()!, "materialOpenQuantity", l.requested), materialReferenced: true }));
   });
   return { id: ref.id };
@@ -325,7 +326,10 @@ export async function assignMaterialRequest(db: Firestore, uid: string, all: boo
     const request = readRequest(await tx.get(ref)); requireMaterialOwner(request, uid, all);
     if (request.updatedAt !== revision) throw new ApiError("تغيّر الطلب؛ حدّثه قبل توجيهه", 409);
     const name = employee ? employeeName(await tx.get(db.collection("users").doc(employee))) : null;
-    tx.update(ref, { assignedTo: employee, assignedToName: name, assignedBy: uid, assignedAt: now(), updatedAt: revisionTime(request.updatedAt) });
+    const stamp = now();
+    tx.update(ref, { assignedTo: employee, assignedToName: name, assignedBy: uid, assignedAt: stamp, updatedAt: revisionTime(request.updatedAt) });
+    if (request.assignedTo && request.assignedTo !== employee) tx.delete(db.collection("users").doc(request.assignedTo).collection("notifications").doc(ref.id));
+    if (employee) tx.set(db.collection("users").doc(employee).collection("notifications").doc(ref.id), { kind: "material_request", requestId: ref.id, number: request.number, section: request.section ?? "general", createdAt: stamp, readAt: null });
   });
   return { id };
 }
@@ -356,7 +360,7 @@ export async function listMaterialChoices(db: Firestore) {
   const snap = await db.collection("cost_items").select("name","kind","unit","purchaseUnit","purchaseToIssue","totalIn","totalOut","minimumStock","materialOpenQuantity","materialPendingQuantity","materialAutoEnabled","materialTargetStock","materialSections").get();
   return snap.docs.filter(d => isPurchaseRawItem(d.data())).map(d => materialChoice(d.id, d.data())).sort((a,b) => a.name.localeCompare(b.name, "ar"));
 }
-export async function listMaterialRequests(db: Firestore, uid: string, all: boolean, filters: { state?: string; q?: string; from?: string; to?: string; cursor?: string }, pageSize = 20) {
+export async function listMaterialRequests(db: Firestore, uid: string, all: boolean, filters: { state?: string; q?: string; from?: string; to?: string; cursor?: string }, pageSize = 20, assignedOnly = false) {
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 200) throw new ApiError("حجم القائمة غير صحيح");
   // Two bounded queries preserve old owner-only documents without a live migration.
   // Each branch applies every filter and the same cursor, then a stable union is paginated.
@@ -375,7 +379,7 @@ export async function listMaterialRequests(db: Firestore, uid: string, all: bool
     let cursor: Row; try { cursor = JSON.parse(Buffer.from(filters.cursor, "base64url").toString()); } catch { throw new ApiError("مؤشر الصفحة غير صحيح"); }
     query = query.startAfter(materialDate(cursor.date, "مؤشر التاريخ"), materialId(cursor.id));
   }
-  const snapshots = all ? [await query.limit(pageSize + 1).get()] : await Promise.all([
+  const snapshots = all ? [await query.limit(pageSize + 1).get()] : assignedOnly ? [await query.where("assignedTo", "==", uid).limit(pageSize + 1).get()] : await Promise.all([
     query.where("createdBy", "==", uid).limit(pageSize + 1).get(), query.where("assignedTo", "==", uid).limit(pageSize + 1).get(),
   ]);
   const merged = [...new Map(snapshots.flatMap(s => s.docs).map(doc => [doc.id, doc])).values()].sort((a,b) => {
@@ -391,8 +395,9 @@ export async function listMaterialRequests(db: Firestore, uid: string, all: bool
   return { rows, nextCursor: merged.length > pageSize && last ? Buffer.from(JSON.stringify({ date: last.data().requestDate, id: last.id })).toString("base64url") : null };
 }
 
-export async function getMaterialRequest(db: Firestore, uid: string, all: boolean, prices: boolean, id: string, cursor?: string) {
+export async function getMaterialRequest(db: Firestore, uid: string, all: boolean, prices: boolean, id: string, cursor?: string, assignedOnly = false) {
   const request = readRequest(await db.collection(requests).doc(materialId(id)).get()); requireMaterialOwner(request, uid, all);
+  if (assignedOnly && request.assignedTo !== uid) throw new ApiError("لا تملك صلاحية الوصول إلى هذا الطلب", 403);
   let q = db.collection(receipts).where("requestId", "==", id).orderBy("createdAt", "desc").orderBy(FieldPath.documentId(), "desc").limit(21);
   if (cursor) {
     if (cursor.length > 1000) throw new ApiError("مؤشر الدفعات غير صحيح");
