@@ -1,4 +1,5 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* المطبخ: قائمة طلبات الحفلات المرسلة إليه. */
 import { useEffect, useState } from "react";
@@ -44,9 +45,8 @@ export default function KitchenPage() {
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
   const [statusF, setStatusF] = useState<"" | "sent" | "received">("");
-  const [page, setPage] = useState(1);
 
-  useEffect(() => { setPage(1); }, [search, dateF, statusF]);
+  const [page, setPage] = useFilteredPage(search, dateF, statusF);
 
   useEffect(() => { if(allowed) void load(); }, [allowed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{

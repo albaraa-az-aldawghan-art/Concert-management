@@ -1,5 +1,6 @@
 "use client";
 
+import { riyadhDateString } from "@/lib/event-date";
 import { LatinInput } from "@/components/ui/latin-input";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -158,7 +159,7 @@ export default function CustomersPage() {
         const result = await response.json().catch(() => ({})) as { error?: string };
         throw new Error(result.error || "تعذّر إنشاء ملف PDF");
       }
-      downloadBlob(await response.blob(), `عملاء-الحفلات-${new Date().toISOString().slice(0, 10)}.pdf`);
+      downloadBlob(await response.blob(), `عملاء-الحفلات-${riyadhDateString(new Date())}.pdf`);
       showToast(`تم تصدير كشف حساب ${exportIds.length} عميلاً إلى PDF`);
       setExportOpen(false);
     } catch (error) {

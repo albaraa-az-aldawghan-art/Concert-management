@@ -1,3 +1,4 @@
+import { riyadhDateString } from "@/lib/event-date";
 import { NextRequest, NextResponse } from "next/server";
 import type { Browser } from "puppeteer-core";
 import { readFile } from "node:fs/promises";
@@ -72,7 +73,7 @@ async function download(req: NextRequest) {
       headerTemplate: "<span></span>",
       footerTemplate: '<div style="width:100%;padding:0 9mm;color:#64748b;font:8px Arial;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
     });
-    const filename = encodeURIComponent(`عملاء-الحفلات-${new Date().toISOString().slice(0, 10)}.pdf`);
+    const filename = encodeURIComponent(`عملاء-الحفلات-${riyadhDateString(new Date())}.pdf`);
     return new NextResponse(pdf as unknown as BodyInit, {
       headers: {
         "Content-Type": "application/pdf",

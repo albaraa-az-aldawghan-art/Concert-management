@@ -5,13 +5,9 @@ import {
   doc,
   getDocs,
   getDoc,
-  addDoc,
   updateDoc,
-  deleteDoc,
   orderBy,
   query,
-  writeBatch,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
@@ -26,8 +22,16 @@ export async function updateWarehouseCategories(categories: string[]): Promise<v
   await api.put("/api/settings/warehouse", { categories });
 }
 
+// The server recalculates availability using live reservations when saving.
+export function previewAvailableCount(total: string, current: WarehouseItem | null) {
+  const count = Number(total);
+  const reserved = current ? current.totalCount - current.availableCount : 0;
+  if (!total.trim() || !Number.isSafeInteger(count) || count < 1 || !Number.isFinite(reserved) || reserved < 0) return "";
+  return count < reserved ? "أقل من المحجوز" : String(count - reserved);
+}
+
 export async function addWarehouseItem(
-  data: Omit<WarehouseItem, "id" | "createdAt">
+  data: Omit<WarehouseItem, "id" | "createdAt" | "availableCount">
 ): Promise<WarehouseItem> {
   const { id } = await api.post<{ id: string }>("/api/warehouse", data);
   const snap = await getDoc(doc(db, "warehouse_items", id));

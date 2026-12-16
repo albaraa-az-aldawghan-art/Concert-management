@@ -1,6 +1,7 @@
 ﻿"use client";
 
 /* إنشاء حفلة: البيانات والموقع والمواد وأصناف الأكل والدفعات في صفحة واحدة، مع عرض المتوفر من الخامات وتكلفتها التقديرية. */
+import { riyadhDateString } from "@/lib/event-date";
 import { LatinInput } from "@/components/ui/latin-input";
 import { CustomerPicker } from "@/components/ui/customer-picker";
 import { normalizeClientContact } from "@/lib/customer-choices";
@@ -11,18 +12,18 @@ import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigationGuard } from "@/contexts/NavigationGuardContext";
 import { draftSnapshot } from "@/lib/draft-snapshot";
-import { createConcert, addConcertItem, addConcertPaymentRecord, setConcertInvoice, getUpcomingConcerts } from "@/lib/firestore/concerts";
+import { createConcert, addConcertItem, addConcertPaymentRecord, getUpcomingConcerts } from "@/lib/firestore/concerts";
 import { getWarehouseItems } from "@/lib/firestore/warehouse";
 import { getUsersByRole } from "@/lib/firestore/users";
 import { getVatRate } from "@/lib/firestore/settings";
 import { addConcertFood, getConcertFoodForConcerts } from "@/lib/firestore/food";
-import { getSectionsOfChannel, getPackages, itemsOfSection } from "@/lib/firestore/sales";
+import { getSectionsOfChannel, getPackages } from "@/lib/firestore/sales";
 import { getConcertDraft, saveConcertDraft, deleteConcertDraft } from "@/lib/firestore/concert-drafts";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { ConcertInvoiceFields, InvoiceState } from "@/components/ui/payment-invoice-fields";
+import { InvoiceState } from "@/components/ui/payment-invoice-fields";
 import { SalesFoodPicker, foodPickKey } from "@/components/ui/sales-food-picker";
 import { WarehouseItem, AppUser, PaymentMethod, CostItem, Concert, ConcertFood, CostOutgoing, SalesSection, ConcertPackage, ExpenseType } from "@/types";
 import { normalizeStatus } from "@/lib/concert-status";
@@ -396,7 +397,7 @@ function NewConcertPageInner() {
   function addInitialExpense() {
     setInitialExpenses((current) => [...current, {
       type: expenseTypes[0]?.name ?? "أخرى", description: "", amount: "", vatIncluded: false,
-      invoiceDate: form.date ? form.date.slice(0, 10) : new Date().toISOString().slice(0, 10), supplierName: "",
+      invoiceDate: form.date ? form.date.slice(0, 10) : riyadhDateString(new Date()), supplierName: "",
     }]);
   }
 

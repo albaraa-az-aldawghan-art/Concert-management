@@ -1,7 +1,7 @@
 "use client";
 
 /* مسح الباركود بكاميرا الجوّال. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { IScannerControls } from "@zxing/browser";
 import { Modal } from "@/components/ui/modal";
 import { Camera, AlertTriangle } from "lucide-react";
@@ -21,14 +21,21 @@ export function CameraScanModal({
   onClose: () => void;
   onScan: (value: string) => void;
 }) {
+  return (
+    <Modal open={open} onClose={onClose} title="مسح الباركود بالكاميرا" size="sm">
+      {open && <CameraScanner onScan={onScan} />}
+    </Modal>
+  );
+}
+
+function CameraScanner({ onScan }: { onScan: (value: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const controlsRef = useRef<IScannerControls | null>(null);
+  const deliver = useEffectEvent(onScan);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
-    setError(null);
+    let scanner: IScannerControls | undefined;
 
     (async () => {
       try {
@@ -40,15 +47,17 @@ export function CameraScanModal({
           videoRef.current,
           (result) => {
             if (result && !cancelled) {
-              controlsRef.current?.stop();
-              onScan(result.getText());
+              cancelled = true;
+              scanner?.stop();
+              scanner = undefined;
+              deliver(result.getText());
             }
           }
         );
         if (cancelled) {
           controls.stop();
         } else {
-          controlsRef.current = controls;
+          scanner = controls;
         }
       } catch {
         if (!cancelled) setError("تعذّر فتح الكاميرا — تأكد من السماح بالوصول إليها من إعدادات المتصفح");
@@ -57,13 +66,11 @@ export function CameraScanModal({
 
     return () => {
       cancelled = true;
-      controlsRef.current?.stop();
-      controlsRef.current = null;
+      scanner?.stop();
     };
-  }, [open, onScan]);
+  }, []);
 
   return (
-    <Modal open={open} onClose={onClose} title="مسح الباركود بالكاميرا" size="sm">
       <div className="flex flex-col items-center gap-3">
         {error ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center">
@@ -82,6 +89,5 @@ export function CameraScanModal({
           </>
         )}
       </div>
-    </Modal>
   );
 }

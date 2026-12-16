@@ -1,7 +1,6 @@
 import { Timestamp, Firestore } from "firebase-admin/firestore";
 import { ApiError } from "@/lib/server/guard";
 import { svcAddOutgoing, svcAdjustOutgoingQty, svcSetOutgoingDamage, svcDeleteOutgoing } from "@/lib/server/costs-core";
-import { svcAddContractPayment, svcDeleteContractPayment } from "@/lib/server/contracts-core";
 import type { ContractExpenseKind, ContractType } from "@/types";
 import { voucherCosts } from "./expense-vouchers-core";
 import { contractOpeningStockForDate, type CarryDay } from "@/lib/contract-day-carry";
@@ -83,12 +82,12 @@ interface ContractDoc {
 const dayId = (contractId: string, date: string) => `${contractId}_${date}`;
 
 /** أيام شهر كاملاً — إحدى وثلاثون قراءة معروفة العناوين، بلا فهرس */
-async function daysOfMonth(db: Firestore, contractId: string, month: string) {
+async function daysOfMonth(db: Firestore, tx: FirebaseFirestore.Transaction, contractId: string, month: string) {
   const refs = [];
   for (let d = 1; d <= 31; d++) {
     refs.push(db.collection("contract_days").doc(dayId(contractId, `${month}-${String(d).padStart(2, "0")}`)));
   }
-  return (await db.getAll(...refs)).filter((s) => s.exists);
+  return (await Promise.all(refs.map(ref => tx.get(ref)))).filter((s) => s.exists);
 }
 
 async function loadContract(db: Firestore, contractId: string) {
@@ -148,6 +147,23 @@ export async function svcSaveContractDay(
   const opening = stockFromHistory(await contractHistory(db, d.contractId), d.date, contract);
 
   /* ١) يُتحقّق من كل السطور قبل لمس المخزون: لا يُصرف نصف يوم ثم يُرفض */
+  const config = contract.ledger?.expenseLines?.length ? contract.ledger.expenseLines : DEFAULT_EXPENSE_LINES;
+  const amountByKey = new Map(d.expenses.map((e) => [e.key, e.amount]));
+  if (amountByKey.size !== d.expenses.length) throw new ApiError("تكرّر بند مصروف في اليوم");
+  for (const e of d.expenses) {
+    if (!config.some((c) => c.key === e.key)) throw new ApiError(`بند مصروف غير معرَّف في هذا العقد: ${e.key}`);
+    if (!Number.isFinite(e.amount) || e.amount < 0) throw new ApiError("مبلغ المصروف لا يقبل قيمة سالبة");
+  }
+  const expenses = config.map((c) => ({ ...c, amount: r2(amountByKey.get(c.key) ?? 0) }));
+
+  const collections = Object.fromEntries(
+    METHODS.map((m) => {
+      const v = d.collections[m] ?? 0;
+      if (!Number.isFinite(v) || v < 0) throw new ApiError("مبلغ التحصيل لا يقبل قيمة سالبة");
+      return [m, r2(v)];
+    })
+  ) as Record<Method, number>;
+
   const seen = new Set<string>();
   const planned: (DayLineInput & { term: NonNullable<ReturnType<typeof termOf.get>>; openingQty: number; sold: number })[] = [];
   for (const raw of d.lines) {
@@ -250,22 +266,6 @@ export async function svcSaveContractDay(
   }
 
   /* ٣) التحصيل والمصروفات والمطابقة */
-  const config = contract.ledger?.expenseLines?.length ? contract.ledger.expenseLines : DEFAULT_EXPENSE_LINES;
-  const amountByKey = new Map(d.expenses.map((e) => [e.key, e.amount]));
-  for (const e of d.expenses) {
-    if (!config.some((c) => c.key === e.key)) throw new ApiError(`بند مصروف غير معرَّف في هذا العقد: ${e.key}`);
-    if (!Number.isFinite(e.amount) || e.amount < 0) throw new ApiError("مبلغ المصروف لا يقبل قيمة سالبة");
-  }
-  const expenses = config.map((c) => ({ ...c, amount: r2(amountByKey.get(c.key) ?? 0) }));
-
-  const collections = Object.fromEntries(
-    METHODS.map((m) => {
-      const v = d.collections[m] ?? 0;
-      if (!Number.isFinite(v) || v < 0) throw new ApiError("مبلغ التحصيل لا يقبل قيمة سالبة");
-      return [m, r2(v)];
-    })
-  ) as Record<Method, number>;
-
   const totals = computeTotals(out, collections, expenses);
 
   const payload = {
@@ -422,59 +422,65 @@ export async function svcContractMonth(db: Firestore, contractId: string, month:
 /* ── ترحيل تحصيل الشهر دفعةً ───────────────────────────────── */
 
 export async function svcPostMonthCollections(db: Firestore, contractId: string, month: string, uid: string) {
-  const { data: contract } = await loadContract(db, contractId);
-  if (contract.status === "cancelled") throw new ApiError("العقد ملغى — لا يُرحَّل عليه تحصيل");
+  return db.runTransaction(async tx => {
+    const ref = db.collection("contracts").doc(contractId);
+    const contract = await tx.get(ref);
+    if (!contract.exists) throw new ApiError("العقد غير موجود", 404);
+    if (contract.data()!.status === "cancelled") throw new ApiError("العقد ملغى — لا يُرحَّل عليه تحصيل");
+    const docs = await daysOfMonth(db, tx, contractId, month);
+    if (!docs.length) throw new ApiError("لا أيام مسجَّلة في هذا الشهر");
+    if (docs.some(doc => doc.data()!.postedPaymentIds?.length)) throw new ApiError("رُحِّل هذا الشهر من قبل — تراجَع عن الترحيل أولاً");
 
-  const docs = await daysOfMonth(db, contractId, month);
-  if (docs.length === 0) throw new ApiError("لا أيام مسجَّلة في هذا الشهر");
-  if (docs.some((x) => x.data()!.postedPaymentIds?.length)) {
-    throw new ApiError("رُحِّل هذا الشهر من قبل — تراجَع عن الترحيل أولاً");
-  }
+    const byMethod = Object.fromEntries(METHODS.map(m => [m, 0])) as Record<Method, number>;
+    for (const doc of docs) {
+      const c = doc.data()!.collections ?? {};
+      for (const m of METHODS) byMethod[m] = r2(byMethod[m] + (c[m] ?? 0));
+    }
+    const total = r2(METHODS.reduce((sum, m) => sum + byMethod[m], 0));
+    if (total <= 0) throw new ApiError("لا تحصيل في هذا الشهر");
+    const payments = db.collection("contract_payments");
+    const existing = await tx.get(payments.where("contractId", "==", contractId));
+    const paid = existing.docs.reduce((sum, p) => sum + (p.data().amount ?? 0), 0);
 
-  const byMethod = Object.fromEntries(METHODS.map((m) => [m, 0])) as Record<Method, number>;
-  for (const doc of docs) {
-    const c = (doc.data()!.collections ?? {}) as Record<string, number>;
-    for (const m of METHODS) byMethod[m] = r2(byMethod[m] + (c[m] ?? 0));
-  }
-  const total = r2(METHODS.reduce((s, m) => s + byMethod[m], 0));
-  if (total <= 0) throw new ApiError("لا تحصيل في هذا الشهر");
-
-  /* دفعة لكل طريقة: توحيدها في واحدة يمحو التفصيل الذي جُمع يوماً بيوم */
-  const ids: string[] = [];
-  const lastDay = docs.map((x) => x.data()!.date as string).sort().at(-1)!;
-  for (const m of METHODS) {
-    if (byMethod[m] <= 0) continue;
-    const map = METHOD_TO_PAYMENT[m];
-    const { id } = await svcAddContractPayment(db, {
-      contractId,
-      method: map.method,
-      amount: byMethod[m],
-      date: lastDay,
-      cardType: map.cardType,
-      receiverName: null, bankName: null, senderName: null,
-      hasInvoice: null, invoiceRegistered: null, invoiceNumber: null,
-      createdBy: uid,
-    });
-    ids.push(id);
-  }
-
-  const batch = db.batch();
-  for (const doc of docs) batch.update(doc.ref, { postedPaymentIds: ids });
-  await batch.commit();
-  return { paymentIds: ids, total, byMethod };
+    // تبقى كل وسيلة مستقلة، وتُحفظ الدفعات وعلامات الترحيل والرصيد معًا.
+    const ids: string[] = [];
+    const lastDay = docs.map(x => x.data()!.date as string).sort().at(-1)!;
+    for (const m of METHODS) {
+      if (byMethod[m] <= 0) continue;
+      const { method, cardType } = METHOD_TO_PAYMENT[m];
+      const payment = payments.doc();
+      tx.set(payment, {
+        contractId, method, cardType, amount: byMethod[m], date: lastDay,
+        receiverName: null, bankName: null, senderName: null,
+        hasInvoice: null, invoiceRegistered: null, invoiceNumber: null,
+        createdBy: uid, createdAt: Timestamp.now(),
+      });
+      ids.push(payment.id);
+    }
+    for (const doc of docs) tx.update(doc.ref, { postedPaymentIds: ids });
+    tx.update(ref, { paid: r2(paid + total) });
+    return { paymentIds: ids, total, byMethod };
+  });
 }
 
 export async function svcUnpostMonthCollections(db: Firestore, contractId: string, month: string) {
-  const docs = await daysOfMonth(db, contractId, month);
-  const ids = new Set<string>();
-  for (const doc of docs) for (const id of (doc.data()!.postedPaymentIds ?? []) as string[]) ids.add(id);
-  if (ids.size === 0) throw new ApiError("لم يُرحَّل هذا الشهر");
+  return db.runTransaction(async tx => {
+    const docs = await daysOfMonth(db, tx, contractId, month);
+    const ids = new Set<string>();
+    for (const doc of docs) for (const id of doc.data()!.postedPaymentIds ?? []) ids.add(id);
+    if (!ids.size) throw new ApiError("لم يُرحَّل هذا الشهر");
 
-  for (const id of ids) await svcDeleteContractPayment(db, id).catch(() => {});
-  const batch = db.batch();
-  for (const doc of docs) batch.update(doc.ref, { postedPaymentIds: null });
-  await batch.commit();
-  return { removed: ids.size };
+    const payments = await tx.get(db.collection("contract_payments").where("contractId", "==", contractId));
+    const posted = payments.docs.filter(p => ids.has(p.id));
+    if (posted.some(p => p.data().receiptVoucherId)) {
+      throw new ApiError("إحدى دفعات الشهر مرتبطة بسند قبض معتمد؛ ألغِ قيد السند أولًا.", 409);
+    }
+    const remaining = payments.docs.reduce((sum, p) => sum + (ids.has(p.id) ? 0 : p.data().amount ?? 0), 0);
+    for (const payment of posted) tx.delete(payment.ref);
+    for (const doc of docs) tx.update(doc.ref, { postedPaymentIds: null });
+    tx.update(db.collection("contracts").doc(contractId), { paid: r2(remaining) });
+    return { removed: posted.length };
+  });
 }
 
 /* ── إعداد الجدول ────────────────────────────────────────────── */

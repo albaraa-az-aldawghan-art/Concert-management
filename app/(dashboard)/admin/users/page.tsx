@@ -17,7 +17,7 @@ import { getCustomRoles } from "@/lib/firestore/roles";
 import { PERMISSION_PAGES, normalizedFeatures, BUILT_IN_ROLE_IDS, roleDocIdFor } from "@/lib/permissions";
 import { getLastSignIn, daysSince, sinceLabel, isIdle } from "@/lib/firestore/staff";
 import { useSystem } from "@/contexts/SystemContext";
-import { getRoleLabel, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 import {
   Plus, Trash2, Users, Pencil, Shield, Eye, Settings2, ShieldCheck, Lock,
 } from "lucide-react";
@@ -53,6 +53,7 @@ export default function StaffPage() {
   const { showToast } = useToast();
   const isAdmin = appUser?.role === "admin";
   const canCreate = feat("users", "create");
+  const canSeeSignIn = feat("users", "sf_signin");
   const canEdit = feat("users", "edit");
   const canDelete = feat("users", "delete");
   /* «settings.roles» صلاحية قديمة من يوم كانت الأدوار في الإعدادات — تظل مقبولة */
@@ -73,17 +74,30 @@ export default function StaffPage() {
   const [editForm, setEditForm] = useState({ name: "", newPassword: "", role: "" });
 
 
-  useEffect(() => { load(); }, []);
-
-  async function load() {
+  const [refresh, setRefresh] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  function load() {
     setLoading(true);
-    const [data, roles] = await Promise.all([getAllUsers(), getCustomRoles().catch(() => [])]);
-    setUsers(data);
-    setCustomRoles(roles);
-    setLoading(false);
-    /* نداء مجمّع واحد لكل الحسابات بعد العرض */
-    getLastSignIn(data.map((x) => x.uid)).then(setSignIns);
+    setRefresh(value => value + 1);
   }
+  useEffect(() => {
+    let active = true;
+    Promise.all([getAllUsers(), getCustomRoles().catch(() => [])]).then(([data, roles]) => {
+      if (!active) return;
+      setUsers(data);
+      setCustomRoles(roles);
+      setLoadFailed(false);
+      setSignIns({});
+      if (canSeeSignIn) void getLastSignIn(data.map(x => x.uid)).then(result => {
+        if (active) setSignIns(result ?? {});
+      });
+    }).catch(() => {
+      if (active) setLoadFailed(true);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [refresh, canSeeSignIn]);
 
   /* قيمة الدور في النموذج: إما دور جاهز أو "custom::<id>" */
   const roleValueOf = (u: AppUser) =>
@@ -338,6 +352,11 @@ export default function StaffPage() {
         <div className="flex justify-center py-12">
           <div className="w-8 h-8 rounded-full border-4 border-[#1C2D50] border-t-transparent animate-spin" />
         </div>
+      ) : loadFailed ? (
+        <div role="alert" className="space-y-3 text-center">
+          <p>تعذر تحميل الموظفين</p>
+          <Button variant="outline" onClick={load}>إعادة المحاولة</Button>
+        </div>
       ) : groups.length === 0 ? (
         <Card className="flex flex-col items-center py-12 text-slate-400">
           <Users size={40} className="mb-3 opacity-40" />
@@ -408,7 +427,7 @@ export default function StaffPage() {
                       <div className="min-w-0 flex-1 pointer-events-none">
                         <p className="font-semibold text-slate-800 text-sm truncate">{user.name}</p>
                         <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
-                        {user.uid in signIns ? (
+                        {canSeeSignIn && user.uid in signIns ? (
                           <p
                             className={`text-[10px] mt-0.5 font-medium ${
                               isIdle(daysSince(signIns[user.uid]), settings.idleMonths)

@@ -13,6 +13,8 @@
     "build": "next build",
     "start": "next start",
     "test": "tsx --test lib/**/*.test.ts",
+    "test:platform": "node scripts/test-platform-ui.mjs",
+    "test:built": "node scripts/check-built-platform.mjs",
     "lint": "eslint"
   },
   "dependencies": {

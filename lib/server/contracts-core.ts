@@ -1,5 +1,6 @@
 import { Timestamp, Firestore } from "firebase-admin/firestore";
 import { ApiError } from "@/lib/server/guard";
+import { expenseHalalas, exportExpenseDate } from "./expenses-export";
 import { productContractPrice } from "@/lib/contract-pricing";
 import type { ContractType, ContractTerm, CostItem } from "@/types";
 
@@ -187,29 +188,21 @@ export async function svcReopenContract(db: Firestore, id: string) {
 
 /** حذف العقد يُمنع ما دام محمّلاً عليه صرف — وإلا ضاعت تكلفة مسجّلة */
 export async function svcDeleteContract(db: Firestore, id: string) {
-  const used = await db.collection("cost_outgoing").where("contractId", "==", id).limit(1).get();
-  if (!used.empty) {
-    throw new ApiError("لا يمكن حذف العقد — صُرفت عليه خامات مسجّلة. ألغِه بدل حذفه.");
-  }
-  /* يومٌ بلا توريد لا يترك أثراً في المنصرف، فلا يكفي الفحص أعلاه وحده */
-  const days = await db.collection("contract_days").where("contractId", "==", id).limit(1).get();
-  if (!days.empty) {
-    throw new ApiError("لا يمكن حذف العقد — له أيام مسجّلة في الجدول اليومي. ألغِه بدل حذفه.");
-  }
-  const pays = await db.collection("contract_payments").where("contractId", "==", id).get();
-  const batch = db.batch();
-  for (const d of pays.docs) batch.delete(d.ref);
-  batch.delete(db.collection("contracts").doc(id));
-  await batch.commit();
+  return db.runTransaction(async tx => {
+    const used = await tx.get(db.collection("cost_outgoing").where("contractId", "==", id).limit(1));
+    if (!used.empty) throw new ApiError("لا يمكن حذف العقد — صُرفت عليه خامات مسجّلة. ألغِه بدل حذفه.");
+    const days = await tx.get(db.collection("contract_days").where("contractId", "==", id).limit(1));
+    if (!days.empty) throw new ApiError("لا يمكن حذف العقد — له أيام مسجّلة في الجدول اليومي. ألغِه بدل حذفه.");
+    const expenses = await tx.get(db.collection("expense_vouchers").where("targetKeys", "array-contains", `contracts:${id}`));
+    if (expenses.docs.some(d => d.data().state === "posted")) throw new ApiError("العقد مرتبط بسند صرف معتمد؛ لا يمكن حذفه.", 409);
+    const pays = await tx.get(db.collection("contract_payments").where("contractId", "==", id));
+    if (pays.docs.some(d => d.data().receiptVoucherId)) throw new ApiError("العقد له دفعة مرتبطة بسند قبض. ألغِ قيد السند أولًا.", 409);
+    for (const d of pays.docs) tx.delete(d.ref);
+    tx.delete(db.collection("contracts").doc(id));
+  });
 }
 
 /* ── دفعات العقد ── */
-
-async function recalcContractPaid(db: Firestore, contractId: string) {
-  const snap = await db.collection("contract_payments").where("contractId", "==", contractId).get();
-  const total = snap.docs.reduce((s, d) => s + ((d.data().amount as number) ?? 0), 0);
-  await db.collection("contracts").doc(contractId).update({ paid: r2(total) });
-}
 
 export async function svcAddContractPayment(
   db: Firestore,
@@ -220,34 +213,39 @@ export async function svcAddContractPayment(
     invoiceRegistered: boolean | null; invoiceNumber: string | null; createdBy: string;
   }
 ) {
-  const c = await db.collection("contracts").doc(d.contractId).get();
-  if (!c.exists) throw new ApiError("العقد غير موجود", 404);
-
-  /* رقم الفاتورة لا يتكرّر: بين دفعات العقود، ولا مع فاتورة حفلة.
-     فاتورة الحفلة صارت على مستند الحفلة لا على دفعاتها، فالفحص انتقل
-     إليها — ولو بقي على concert_payments لتسلّل رقمٌ مكرّر بلا اعتراض. */
-  if (d.invoiceNumber) {
-    const clashPay = await db.collection("contract_payments")
-      .where("invoiceNumber", "==", d.invoiceNumber).limit(1).get();
-    if (!clashPay.empty) throw new ApiError(`رقم الفاتورة ${d.invoiceNumber} مستخدم في دفعة عقد أخرى`);
-    const clashConcert = await db.collection("concerts")
-      .where("invoiceNumber", "==", d.invoiceNumber).limit(1).get();
-    if (!clashConcert.empty) {
-      throw new ApiError(`رقم الفاتورة ${d.invoiceNumber} مستعمل في حفلة: ${clashConcert.docs[0].data().name}`);
-    }
-  }
-
+  const amount = expenseHalalas(d.amount, "قيمة الدفعة");
+  if (amount <= 0) throw new ApiError("قيمة الدفعة يجب أن تكون أكبر من صفر");
+  exportExpenseDate(d.date, "تاريخ الدفعة");
   const ref = db.collection("contract_payments").doc();
-  await ref.set({ ...d, createdAt: Timestamp.now() });
-  await recalcContractPaid(db, d.contractId);
-  return { id: ref.id };
+  const contract = db.collection("contracts").doc(d.contractId);
+  return db.runTransaction(async tx => {
+    if (!(await tx.get(contract)).exists) throw new ApiError("العقد غير موجود", 404);
+    if (d.invoiceNumber) {
+      const clashPay = await tx.get(db.collection("contract_payments").where("invoiceNumber", "==", d.invoiceNumber).limit(1));
+      if (!clashPay.empty) throw new ApiError(`رقم الفاتورة ${d.invoiceNumber} مستخدم في دفعة عقد أخرى`);
+      const clashConcert = await tx.get(db.collection("concerts").where("invoiceNumber", "==", d.invoiceNumber).limit(1));
+      if (!clashConcert.empty) throw new ApiError(`رقم الفاتورة ${d.invoiceNumber} مستعمل في حفلة: ${clashConcert.docs[0].data().name}`);
+    }
+    const payments = await tx.get(db.collection("contract_payments").where("contractId", "==", d.contractId));
+    const paid = payments.docs.reduce((sum, p) => sum + (p.data().amount ?? 0), 0);
+    tx.set(ref, { ...d, amount: amount / 100, createdAt: Timestamp.now() });
+    tx.update(contract, { paid: r2(paid + amount / 100) });
+    return { id: ref.id };
+  });
 }
 
 export async function svcDeleteContractPayment(db: Firestore, id: string) {
   const ref = db.collection("contract_payments").doc(id);
-  const snap = await ref.get();
-  if (!snap.exists) throw new ApiError("الدفعة غير موجودة", 404);
-  const contractId = snap.data()!.contractId as string;
-  await ref.delete();
-  await recalcContractPaid(db, contractId);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ApiError("الدفعة غير موجودة", 404);
+    if (snap.data()?.receiptVoucherId) throw new ApiError("الدفعة مرتبطة بسند قبض. ألغِ قيد السند أولًا قبل حذف الدفعة.", 409);
+    const posted = await tx.get(db.collection("contract_days").where("postedPaymentIds", "array-contains", id).limit(1));
+    if (!posted.empty) throw new ApiError("الدفعة مرتبطة بترحيل شهري؛ تراجع عن الترحيل من جدول العقد أولًا.", 409);
+    const contractId = snap.data()!.contractId as string;
+    const payments = await tx.get(db.collection("contract_payments").where("contractId", "==", contractId));
+    const paid = payments.docs.reduce((sum, p) => sum + (p.id === id ? 0 : p.data().amount ?? 0), 0);
+    tx.delete(ref);
+    tx.update(db.collection("contracts").doc(contractId), { paid: r2(paid) });
+  });
 }

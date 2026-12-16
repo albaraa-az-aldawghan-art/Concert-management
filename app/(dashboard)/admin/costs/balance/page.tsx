@@ -1,4 +1,5 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* رصيد الأصناف: المتوفر من كل خام وقيمته ومتوسط سعره. */
 import { useEffect, useMemo, useState } from "react";
@@ -60,10 +61,9 @@ export default function CostsBalancePage() {
   const [ranges, setRanges] = useState(emptyRanges);
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
-  const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
 
-  useEffect(() => { setPage(1); }, [search, kindFilter, unitFilter, ranges]);
+  const [page, setPage] = useFilteredPage(search, kindFilter, unitFilter, ranges);
 
   useEffect(() => {
     async function load() {

@@ -1,4 +1,6 @@
 "use client";
+import { riyadhDateString } from "@/lib/event-date";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* الإنتاج: دمج الخامات في خلطة جاهزة لها باركود وتكلفة وحدة محسوبة. */
 import { LatinInput } from "@/components/ui/latin-input";
@@ -13,7 +15,7 @@ import { BarcodeLabelModal } from "@/components/ui/barcode-label-modal";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Modal, ConfirmModal } from "@/components/ui/modal";
 import { CostItemsExportDialog } from "@/components/ui/cost-items-export-dialog";
 import { PRODUCT_COLUMNS, RECIPE_COLUMNS } from "@/lib/server/export-columns";
@@ -56,7 +58,7 @@ function CostsProductionPageInner() {
   const { appUser, can, feat } = useAuth();
   const { showToast } = useToast();
   const isAdmin = appUser?.role === "admin";
-  const pageAllowed = isAdmin || (appUser?.role === "custom" && can("costs"));
+  const hasCosts = isAdmin || can("costs");
   const canRecord = isAdmin || feat("costs", "prod_add");
   const canView = isAdmin || feat("costs", "prod_view");
   const canEditEntry = isAdmin || feat("costs", "prod_edit");
@@ -118,15 +120,17 @@ function CostsProductionPageInner() {
   const [recipeIngredientFilter, setRecipeIngredientFilter] = useState("");
   const [recipeSortKey, setRecipeSortKey] = useState<"name" | "status" | null>(null);
   const [recipeSortDir, setRecipeSortDir] = useState<"asc" | "desc">("asc");
-  const [recipePage, setRecipePage] = useState(1);
 
-  useEffect(() => { load(); }, []);
-  useEffect(() => { setRecipePage(1); }, [recipeSearch, recipeStatusFilter, recipeTypeFilter, recipeSectionFilter, recipeMainSectionFilter, recipeUnitFilter, recipeBarcodeFilter, recipeBalanceFilter, recipeOperationFilter, recipeMinimumFilter, recipeIngredientFilter]);
+  const pageAllowed = hasCosts && (canView || canRecord);
+  useEffect(() => {
+    if (pageAllowed) void load();
+  }, [pageAllowed, canView, canRecord]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [recipePage, setRecipePage] = useFilteredPage(recipeSearch, recipeStatusFilter, recipeTypeFilter, recipeSectionFilter, recipeMainSectionFilter, recipeUnitFilter, recipeBarcodeFilter, recipeBalanceFilter, recipeOperationFilter, recipeMinimumFilter, recipeIngredientFilter);
 
   async function load() {
     const [i, p, st, sec] = await Promise.all([
       getCostItems(),
-      getCostProductions().catch(() => [] as CostProduction[]),
+      canView ? getCostProductions().catch(() => [] as CostProduction[]) : [],
       getCostSettings().catch(() => ({ units: [], departments: [] })),
       getSalesSections().catch(() => [] as SalesSection[]),
     ]);
@@ -141,7 +145,7 @@ function CostsProductionPageInner() {
     setOutput(null); setOutputSearch(""); setOutputQty("");
     setPickedSections([]); setSectionChannel("restaurant");
     setInputs([]); setInputSearch("");
-    setProdDate(new Date().toISOString().slice(0, 10));
+    setProdDate(riyadhDateString(new Date()));
     setExpiryDate("");
     setNewOutputUnit(units[0] ?? "");
     setNewOutputKind("produced");
@@ -222,7 +226,7 @@ function CostsProductionPageInner() {
     setOutputSearch("");
     setPickedSections(item.salesSections ?? []);
     setSectionChannel("restaurant");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = riyadhDateString(new Date());
     setProdDate(today);
     const days = shelfLifeDays(item);
     setExpiryDate(days != null ? addDays(today, days) : "");
@@ -459,7 +463,7 @@ function CostsProductionPageInner() {
     finally { setSaving(false); }
   }
 
-  if (appUser && !pageAllowed) {
+  if (!pageAllowed) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
   }
 
@@ -585,10 +589,10 @@ function CostsProductionPageInner() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-800">المنتجات والوصفات القياسية</h2>
-          <p className="text-sm text-slate-500">{productions.length} عملية إنتاج مسجّلة</p>
+          {canView && <p className="text-sm text-slate-500">{productions.length} عملية إنتاج مسجّلة</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          {canExport && <><Button variant="outline" onClick={() => setExportScope("products")}><FileSpreadsheet size={16} /> تصدير المنتجات</Button><Button variant="outline" onClick={() => setExportScope("recipes")}><FileSpreadsheet size={16} /> تصدير الوصفات</Button></>}
+          {canView && canExport && <><Button variant="outline" onClick={() => setExportScope("products")}><FileSpreadsheet size={16} /> تصدير المنتجات</Button><Button variant="outline" onClick={() => setExportScope("recipes")}><FileSpreadsheet size={16} /> تصدير الوصفات</Button></>}
           {canRecord && <Button onClick={openAdd}><Plus size={16} /> تسجيل إنتاج</Button>}
         </div>
       </div>
@@ -601,7 +605,7 @@ function CostsProductionPageInner() {
         </p>
       </div>
 
-      {allRecipeItems.length > 0 && (
+      {canView && allRecipeItems.length > 0 && (
         <Card className="p-0 overflow-hidden bg-white">
           <div className="w-full flex items-center gap-2.5 px-4 py-3.5 text-right">
             <FlaskConical size={16} className="text-slate-500 shrink-0" />
@@ -780,7 +784,7 @@ function CostsProductionPageInner() {
       )}
 
       {/* تسجيل إنتاج */}
-      <Modal open={showAdd} onClose={closeModal} title={editTarget ? "تعديل عملية إنتاج" : "تسجيل إنتاج"} size="xl" className="sm:max-w-5xl">
+      <Modal open={showAdd && (editTarget ? canView : canRecord || canRecipe)} onClose={closeModal} title={editTarget ? "تعديل عملية إنتاج" : "تسجيل إنتاج"} size="xl" className="sm:max-w-5xl">
         <form onSubmit={(event) => { event.preventDefault(); handleSave(); }} className="space-y-4">
           {editTarget && (
             <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-xs text-amber-800">
@@ -1155,7 +1159,7 @@ function CostsProductionPageInner() {
       </Modal>
 
       <CostItemsExportDialog
-        open={exportScope === "products"}
+        open={canView && exportScope === "products"}
         onClose={() => setExportScope(null)}
         scope="products"
         columns={PRODUCT_COLUMNS}
@@ -1165,7 +1169,7 @@ function CostsProductionPageInner() {
         sections={sections}
       />
       <CostItemsExportDialog
-        open={exportScope === "recipes"}
+        open={canView && exportScope === "recipes"}
         onClose={() => setExportScope(null)}
         scope="recipes"
         columns={RECIPE_COLUMNS}
@@ -1178,7 +1182,7 @@ function CostsProductionPageInner() {
       {/* ملصق باركود المُنتَج — يُلصق على الخلطة بعد تجهيزها */}
       <BarcodeLabelModal open={!!labelTarget} onClose={() => setLabelTarget(null)} item={labelTarget} />
 
-      <Modal open={!!editProductTarget} onClose={() => { setEditProductTarget(null); setEditProductName(""); }} title="تعديل اسم المنتج">
+      <Modal open={canView && !!editProductTarget} onClose={() => { setEditProductTarget(null); setEditProductName(""); }} title="تعديل اسم المنتج">
         <form onSubmit={saveProductName} className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
             الباركود ثابت ولا يتغير: <strong className="font-mono text-slate-700">{editProductTarget?.id}</strong>
@@ -1193,7 +1197,7 @@ function CostsProductionPageInner() {
       </Modal>
 
       <ConfirmModal
-        open={!!deleteProductTarget}
+        open={canView && !!deleteProductTarget}
         onClose={() => setDeleteProductTarget(null)}
         onConfirm={confirmDeleteProduct}
         title="حذف المنتج بالكامل"
@@ -1203,7 +1207,7 @@ function CostsProductionPageInner() {
       />
 
       <ConfirmModal
-        open={!!deleteTarget}
+        open={canView && !!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="حذف عملية الإنتاج"

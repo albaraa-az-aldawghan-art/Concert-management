@@ -1,4 +1,5 @@
 ﻿"use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* حفلات المشرف المسندة إليه. */
 import { useEffect, useState } from "react";
@@ -27,9 +28,8 @@ export default function SupervisorConcertsPage() {
   const [supFilter, setSupFilter] = useState(""); // admin: focus on one supervisor
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
-  const [page, setPage] = useState(1);
 
-  useEffect(() => { setPage(1); }, [filterStatus, supFilter, search, dateF]);
+  const [page, setPage] = useFilteredPage(filterStatus, supFilter, search, dateF);
 
   /* النطاق صلاحية لا اسم دور: من مُنح «view_all» يرى كل الحفلات، ومن
      دونه يرى المسندة إليه وحدها. ربطُه بالاسم كان يجعل كل دور يُمنح

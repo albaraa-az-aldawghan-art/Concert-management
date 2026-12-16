@@ -2,9 +2,9 @@
 // node public/icons/generate-icons.js
 // Requires: npm install canvas
 
-const { createCanvas } = require('canvas');
-const fs = require('fs');
-const path = require('path');
+import { createCanvas } from 'canvas';
+import fs from 'node:fs';
+import path from 'node:path';
 
 function generateIcon(size, filename) {
   const canvas = createCanvas(size, size);
@@ -27,7 +27,7 @@ function generateIcon(size, filename) {
   ctx.fillText('🎵', size / 2, size / 2);
 
   const buffer = canvas.toBuffer('image/png');
-  fs.writeFileSync(path.join(__dirname, filename), buffer);
+  fs.writeFileSync(path.join(import.meta.dirname, filename), buffer);
   console.log(`Generated ${filename}`);
 }
 

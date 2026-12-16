@@ -8,14 +8,14 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Modal, ConfirmModal } from "@/components/ui/modal";
 import { SearchBox } from "@/components/ui/list-filters";
 import { getCostItems } from "@/lib/firestore/costs";
 import { getWarehouseItems } from "@/lib/firestore/warehouse";
 import {
   getPackages, addPackage, updatePackage, deletePackage,
-  getSectionsOfChannel, itemsOfSection, PackageDraft,
+  getSectionsOfChannel, PackageDraft,
 } from "@/lib/firestore/sales";
 import { itemBalance, averageCost } from "@/lib/recipes";
 import { ConcertPackage, CostItem, WarehouseItem, SalesSection } from "@/types";
@@ -31,12 +31,10 @@ export default function PackagesPage() {
   const { appUser, can, feat } = useAuth();
   const { showToast } = useToast();
   const isAdmin = appUser?.role === "admin";
-  // البكج يضبطه المدير أو مشرف الحفلات المخوَّل
   const canView = isAdmin || can("packages");
   const canCreate = isAdmin || feat("packages", "create");
   const canEdit = isAdmin || feat("packages", "edit");
   const canDelete = isAdmin || feat("packages", "delete");
-  const canManage = canCreate || canEdit;
 
   const [packages, setPackages] = useState<ConcertPackage[]>([]);
   const [items, setItems] = useState<CostItem[]>([]);
@@ -113,6 +111,7 @@ export default function PackagesPage() {
   }
 
   async function handleSave() {
+    if (saving || !(editTarget ? canEdit : canCreate)) return;
     const draft: PackageDraft = {
       name: name.trim(),
       notes: notes.trim() || null,
@@ -143,7 +142,7 @@ export default function PackagesPage() {
   }
 
   async function handleDelete() {
-    if (!deleteTarget) return;
+    if (!deleteTarget || saving || !canDelete) return;
     setSaving(true);
     try {
       await deletePackage(deleteTarget.id);
@@ -157,7 +156,7 @@ export default function PackagesPage() {
     }
   }
 
-  if (appUser && !canManage) {
+  if (appUser && !canView) {
     return <p className="text-center text-slate-400 py-12">إدارة البكجات للمدير ومن يُمنح الصلاحية</p>;
   }
 
@@ -191,7 +190,7 @@ export default function PackagesPage() {
           </h2>
           <p className="text-sm text-slate-500">{packages.length} بكج — تُضاف للحفلة بضغطة ثم تُعدَّل</p>
         </div>
-        {canManage && (
+        {canCreate && (
           <Button onClick={openAdd}>
             <Plus size={16} /> بكج جديد
           </Button>
@@ -230,14 +229,14 @@ export default function PackagesPage() {
                     {p.materials.length > 0 && ` · ${p.materials.length} مادة موارد`}
                   </p>
                 </div>
-                {canManage && (
+                {(canEdit || canDelete) && (
                   <div className="flex gap-1 shrink-0">
-                    <button onClick={() => openEdit(p)} className="p-1.5 text-slate-400 hover:text-[#1C2D50] transition-colors">
+                    {canEdit && <button aria-label="تعديل البكج" onClick={() => openEdit(p)} className="p-1.5 text-slate-400 hover:text-[#1C2D50] transition-colors">
                       <Pencil size={14} />
-                    </button>
-                    <button onClick={() => setDeleteTarget(p)} className="p-1.5 text-slate-400 hover:text-red-500 transition-colors">
+                    </button>}
+                    {canDelete && <button aria-label="حذف البكج" onClick={() => setDeleteTarget(p)} className="p-1.5 text-slate-400 hover:text-red-500 transition-colors">
                       <Trash2 size={14} />
-                    </button>
+                    </button>}
                   </div>
                 )}
               </div>
@@ -262,7 +261,7 @@ export default function PackagesPage() {
       )}
 
       {/* إنشاء / تعديل */}
-      <Modal open={showForm} onClose={() => setShowForm(false)}
+      <Modal open={showForm && (editTarget ? canEdit : canCreate)} onClose={() => setShowForm(false)}
         title={editTarget ? `تعديل: ${editTarget.name}` : "بكج جديد"} size="xl">
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -402,7 +401,7 @@ export default function PackagesPage() {
       </Modal>
 
       <ConfirmModal
-        open={!!deleteTarget}
+        open={!!deleteTarget && canDelete}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="حذف البكج"

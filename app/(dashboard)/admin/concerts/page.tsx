@@ -1,4 +1,5 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* قائمة الحفلات: بحث وفلترة بالحالة والتاريخ، وبطاقة لكل حفلة بمرحلتها. */
 import { LatinInput } from "@/components/ui/latin-input";
@@ -63,7 +64,6 @@ export default function AdminConcertsPage() {
   // ترتيب افتراضي بتاريخ الحفلة تصاعدياً — الأقرب أولاً
   const [sortKey, setSortKey]         = useState<SortKey | null>("date");
   const [sortDir, setSortDir]         = useState<"asc" | "desc">("asc");
-  const [page, setPage]               = useState(1);
 
   useEffect(() => {
     let active = true;
@@ -77,7 +77,7 @@ export default function AdminConcertsPage() {
     });
     return () => { active = false; };
   }, []);
-  useEffect(() => { setPage(1); }, [statusFilter, dateFilter, dateField, dateFrom, dateTo, searchQuery, venueFilter, teamRange]);
+  const [page, setPage] = useFilteredPage(statusFilter, dateFilter, dateField, dateFrom, dateTo, searchQuery, venueFilter, teamRange);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));

@@ -1,6 +1,7 @@
 "use client";
 
 /* اختيار صنف التكاليف: بالمسح أو من قائمة كاملة بأرصدتها. */
+import { riyadhDateString } from "@/lib/event-date";
 import { useState } from "react";
 import { BarcodeScanInput } from "@/components/ui/barcode-scan-input";
 import { CostItem } from "@/types";
@@ -100,7 +101,7 @@ export function CostItemPicker({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm text-slate-800 truncate">
                         {i.name}
-                        {i.expiryDate && i.expiryDate < new Date().toISOString().slice(0, 10) && (
+                        {i.expiryDate && i.expiryDate < riyadhDateString(new Date()) && (
                           <span className="text-[9px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-bold mr-1.5">
                             منتهٍ
                           </span>

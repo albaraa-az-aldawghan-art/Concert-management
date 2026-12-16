@@ -1,4 +1,5 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* طلبات الموارد: حفلات تنتظر تسليم موادها أو استلامها. */
 import { useEffect, useState } from "react";
@@ -27,9 +28,8 @@ export default function WarehouseOrdersPage() {
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
   const [statusF, setStatusF] = useState<"" | "sent" | "received">("");
-  const [page, setPage] = useState(1);
 
-  useEffect(() => { setPage(1); }, [search, dateF, statusF]);
+  const [page, setPage] = useFilteredPage(search, dateF, statusF);
 
   /* لا استثناء بالاسم: الدور مستند تُعدَّل صلاحياته، ونزعُ إجراء منه يجب
      أن يمنعه فعلاً — وإلا كان الكتالوج زينة */

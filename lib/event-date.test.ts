@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareEventDates, eventDateString } from "./event-date";
+import { compareEventDates, eventDateString, riyadhDateString } from "./event-date";
+
+test("Riyadh business date changes at midnight even across the year boundary", () => {
+  assert.equal(riyadhDateString(new Date("2026-12-31T20:59:59Z")), "2026-12-31");
+  assert.equal(riyadhDateString(new Date("2026-12-31T21:00:00Z")), "2027-01-01");
+  assert.equal(eventDateString("2026-12-31"), "2026-12-31");
+});
 
 test("eventDateString normalizes supported event date values", () => {
   assert.equal(eventDateString("2026-09-25T18:30:00.000Z"), "2026-09-25");

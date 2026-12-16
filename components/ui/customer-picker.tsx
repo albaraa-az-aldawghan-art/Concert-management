@@ -6,8 +6,20 @@ import { Input, Select } from "./input";
 import { Button } from "./button";
 export function CustomerPicker({value,onSelect}:{value:string;onSelect:(choice:CustomerChoice|null)=>void}){
   const [choices,setChoices]=useState<CustomerChoice[]>([]),[query,setQuery]=useState(""),[loading,setLoading]=useState(true),[error,setError]=useState(false);
-  async function load(){setLoading(true);setError(false);try{setChoices(await api.get<CustomerChoice[]>("/api/customers/choices"));}catch{setError(true);}finally{setLoading(false);}}
-  useEffect(()=>{void load();},[]);
+  const [attempt, setAttempt] = useState(0);
+  function load() {
+    setLoading(true);
+    setError(false);
+    setAttempt(n => n + 1);
+  }
+  useEffect(() => {
+    let active = true;
+    api.get<CustomerChoice[]>("/api/customers/choices")
+      .then(items => { if (active) setChoices(items); })
+      .catch(() => { if (active) setError(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [attempt]);
   const matched=searchCustomerChoices(choices,query);
   const selected=choices.find(choice=>choice.id===value);
   return <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">

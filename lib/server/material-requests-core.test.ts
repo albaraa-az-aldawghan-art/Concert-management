@@ -52,8 +52,12 @@ test("every request department accepts all raw materials and department edits pr
     if (section !== "general") assert.equal((await materialRequestPrintData(f.db, "owner", false, `request_${section}`, section)).lines[0].requested, 2);
   }
   const ref = "cost_material_requests/request_contracts", before = f.records.get(ref)!;
+  const notification = "users/worker/notifications/request_contracts";
+  f.records.get(notification)!.readAt = "2026-11-14T12:00:00.000Z";
   await editMaterialRequest(f.db, "owner", false, "request_contracts", { ...f.requestInput("edit", 2), section: "concerts" }, before.updatedAt);
   assert.equal(f.records.get(ref)!.section, "concerts");
+  assert.equal(f.records.get(notification)!.section, "concerts");
+  assert.equal(f.records.get(notification)!.readAt, "2026-11-14T12:00:00.000Z");
   assert.equal(f.records.get(ref)!.lines[0].requested, 2);
   assert.equal(f.records.get(ref)!.assignedTo, "worker");
   assert.equal(f.item().materialOpenQuantity, 8); assert.equal(f.item().totalIn, 20); assert.equal(f.item().totalInValue, 200);
@@ -155,6 +159,36 @@ test("requests and receipts accept more than 30 distinct raw materials without c
   assert.equal(f.records.get("cost_items/RAW_39")!.materialOpenQuantity, 10);
   assert.equal(f.records.get("cost_items/RAW_39")!.materialPendingQuantity, 10);
 });
+test("fractional purchase conversion rounds stock once and charges the entered purchase quantity, now or later", async () => {
+  for (const immediate of [true, false]) {
+    const f = fixture();
+    f.item().purchaseToIssue = 3.5;
+    const lines = [{ barcode: "RICE", quantity: 1.15, enteredUnit: "purchase" as const }];
+    await createMaterialRequest(f.db, "owner", { ...f.requestInput(), lines });
+    assert.equal(f.item().materialOpenQuantity, 4.03);
+    const invoice = { invoiceNumber: "INV-1", invoiceDate: "2026-11-15", prices: [{ barcode: "RICE", priceBeforeVat: 7 }] };
+    const saved = await receiveMaterialRequest(f.db, "owner", false, false, "request_1", {
+      ...f.receiptInput(), lines, ...(immediate ? { invoice } : {}),
+    });
+    if (!immediate) await postMaterialInvoice(f.db, "owner", false, "request_1", saved.id, invoice);
+    const entry = [...f.records].find(([path]) => path.startsWith("cost_incoming/"))![1];
+    assert.equal(entry.quantity, 4.03);
+    assert.equal(entry.purchaseQuantity, 1.15);
+    assert.equal(entry.totalBeforeVat, 8.05);
+    assert.equal(f.item().materialOpenQuantity, 0);
+    assert.equal(f.item().totalInValue, 208.05);
+  }
+});
+
+test("receipts entered in stock units round an exact half cent up", async () => {
+  const f = fixture();
+  f.item().purchaseToIssue = 2;
+  await createMaterialRequest(f.db, "owner", f.requestInput());
+  const invoice = { invoiceNumber: "INV-2", invoiceDate: "2026-11-15", prices: [{ barcode: "RICE", priceBeforeVat: 5 }] };
+  await receiveMaterialRequest(f.db, "owner", false, false, "request_1", { ...f.receiptInput("partial", 2.01), invoice });
+  assert.equal(f.item().totalInValue, 205.03);
+});
+
 test("partial arrival without invoice is held outside stock, later invoice posts exact converted cost once",async()=>{
   const f=fixture();const input=f.requestInput();input.lines[0].enteredUnit="purchase" as "stock";input.lines[0].quantity=2;
   await createMaterialRequest(f.db,"owner",input);

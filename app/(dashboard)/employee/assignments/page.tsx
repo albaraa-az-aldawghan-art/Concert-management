@@ -1,4 +1,5 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* مهام الموظف في الحفلات. */
 import { useEffect, useState } from "react";
@@ -32,9 +33,8 @@ export default function EmployeeAssignmentsPage() {
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
   const [timeFilter, setTimeFilter] = useState<"" | "upcoming" | "past">("");
-  const [page, setPage] = useState(1);
 
-  useEffect(() => { setPage(1); }, [search, dateF, timeFilter]);
+  const [page, setPage] = useFilteredPage(search, dateF, timeFilter);
 
   // Admin and custom roles granted "employees" oversee all concerts
   /* «عرض مهام كل الموظفين» صلاحية مستقلة: من يفتح الصفحة يرى مهامه،

@@ -51,7 +51,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed top-4 left-4 z-[100] flex flex-col gap-2 max-w-sm w-full">
+      <div className="fixed top-4 left-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)]">
         {toasts.map((toast) => (
           <div
             key={toast.id}

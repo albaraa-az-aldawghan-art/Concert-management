@@ -55,7 +55,7 @@ export function NotificationsBell() {
       <div className="border-b border-slate-100 px-4 py-3 text-sm font-bold">الإشعارات</div>
       <div className="max-h-80 overflow-y-auto">{error && <p className="p-4 text-sm text-red-700">{error}</p>}{!rows.length && !error && <p className="p-4 text-sm text-slate-500">لا توجد إشعارات.</p>}
         {rows.map(row => <a key={row.id} href={`/admin/costs/material-requests?request=${encodeURIComponent(row.requestId)}`} onClick={event => { event.preventDefault(); const destination = event.currentTarget.getAttribute("href")!; void markRead(row); if (window.location.pathname === "/admin/costs/material-requests") window.dispatchEvent(new CustomEvent("material-request-open", { detail: row.requestId })); router.push(destination); }} className={`block border-b border-slate-100 px-4 py-3 text-sm hover:bg-slate-50 ${row.readAt ? "text-slate-500" : "bg-blue-50/60 font-bold text-[#1C2D50]"}`}>
-          <span className="block">طلب مواد موجّه إليك · {MATERIAL_SECTIONS[row.section] ?? "عام"}</span><span className="mt-1 block text-xs" dir="ltr">{row.number}</span>
+          <span className="block">طلب مواد موجّه إليك · {MATERIAL_SECTIONS[row.section] ?? "عام"}</span><span className="mt-1 block break-all text-xs" dir="ltr">{row.number}</span>
         </a>)}
       </div>
     </div>}

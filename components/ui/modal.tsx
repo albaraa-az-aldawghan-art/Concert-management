@@ -2,6 +2,7 @@
 
 /* النافذة: لوح سفلي على الجوّال وحوار في المنتصف على الشاشات، ونافذة تأكيد الحذف. */
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
 
@@ -26,30 +27,34 @@ const sizes = {
 let bodyLocks = 0;
 let previousBodyOverflow = "";
 
-export function Modal({ open, onClose, title, children, className, size = "md", confirmClose = false }: ModalProps) {
+export function Modal(props: ModalProps) {
+  if (!props.open || typeof document === "undefined") return null;
+  return createPortal(<OpenModal {...props} />, document.body);
+}
+
+function OpenModal({ onClose, title, children, className, size = "md", confirmClose = false }: ModalProps) {
   const [showExitPrompt, setShowExitPrompt] = useState(false);
   const dirtyRef = useRef(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (open) { dirtyRef.current = false; setShowExitPrompt(false); }
-  }, [open]);
 
   function requestClose() {
     if (confirmClose || (dirtyRef.current && panelRef.current?.querySelector("form"))) setShowExitPrompt(true);
     else onClose();
   }
   useEffect(() => {
-    if (!open || !confirmClose) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const panels = document.querySelectorAll("[data-modal-panel], [role=dialog]");
+      if (panels[panels.length - 1] !== panelRef.current) return;
       event.preventDefault();
       event.stopPropagation();
-      setShowExitPrompt(current => !current);
+      if (showExitPrompt) setShowExitPrompt(false);
+      else requestClose();
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [open, confirmClose]);
+  });
 
   function saveBeforeClose() {
     const form = panelRef.current?.querySelector("form") as HTMLFormElement | null;
@@ -57,7 +62,6 @@ export function Modal({ open, onClose, title, children, className, size = "md", 
     form?.requestSubmit();
   }
   useEffect(() => {
-    if (!open) return;
     if (bodyLocks === 0) previousBodyOverflow = document.body.style.overflow;
     bodyLocks++;
     document.body.style.overflow = "hidden";
@@ -65,12 +69,10 @@ export function Modal({ open, onClose, title, children, className, size = "md", 
       bodyLocks--;
       if (bodyLocks === 0) document.body.style.overflow = previousBodyOverflow;
     };
-  }, [open]);
-
-  if (!open) return null;
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex h-dvh items-end sm:items-center justify-center sm:p-4">
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-[2px] anim-fade-in"
         onClick={requestClose}
@@ -78,13 +80,15 @@ export function Modal({ open, onClose, title, children, className, size = "md", 
       {/* Bottom sheet on phones, centered dialog on larger screens */}
       <div
         ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-modal-panel=""
+        inert={showExitPrompt}
         onInputCapture={() => { dirtyRef.current = true; }}
         onChangeCapture={() => { dirtyRef.current = true; }}
-        onClickCapture={(event) => {
-          if ((event.target as HTMLElement).closest("form")) dirtyRef.current = true;
-        }}
         className={cn(
-          "relative w-full bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl z-10 max-h-[88vh] overflow-y-auto",
+          "relative min-w-0 w-full bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl z-10 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] sm:max-h-[90dvh] overflow-y-auto overscroll-contain",
           "anim-slide-up sm:anim-scale-in",
           "pb-[env(safe-area-inset-bottom)]",
           sizes[size],
@@ -97,8 +101,9 @@ export function Modal({ open, onClose, title, children, className, size = "md", 
         </div>
         {title && (
           <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 sticky top-0 bg-white/95 backdrop-blur-sm z-10">
-            <h2 className="text-lg font-bold text-slate-800">{title}</h2>
+            <h2 className="min-w-0 break-words text-lg font-bold text-slate-800">{title}</h2>
             <button
+              type="button"
               onClick={requestClose}
               className="p-2 -m-1 rounded-lg hover:bg-slate-100 active:bg-slate-200 text-slate-500 transition-colors"
               aria-label="إغلاق"
@@ -107,10 +112,11 @@ export function Modal({ open, onClose, title, children, className, size = "md", 
             </button>
           </div>
         )}
-        <div className="p-5">{children}</div>
+        <div className="min-w-0 break-words p-4 sm:p-5">{children}</div>
+      </div>
         {showExitPrompt && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/35 p-4">
-            <div role="alertdialog" aria-modal="true" aria-label="تأكيد إغلاق النافذة" className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+            <div role="alertdialog" aria-modal="true" aria-label="تأكيد إغلاق النافذة" className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
               <h3 className="font-bold text-slate-800">{confirmClose ? "هل تريد البقاء أم المغادرة؟" : "لديك بيانات غير محفوظة"}</h3>
               <p className="mt-2 text-sm text-slate-500">{confirmClose ? "البقاء يحافظ على البحث والعملاء المحددين. المغادرة تغلق نافذة التصدير." : "هل تريد حفظ البيانات، متابعة التعديل، أم إلغاء التغييرات؟"}</p>
               <div className="mt-5 flex flex-wrap justify-end gap-2">
@@ -121,7 +127,6 @@ export function Modal({ open, onClose, title, children, className, size = "md", 
             </div>
           </div>
         )}
-      </div>
     </div>
   );
 }

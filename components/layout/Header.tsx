@@ -11,6 +11,7 @@ const pageTitles: Record<string, string> = {
   "/admin/activity": "سجل النشاطات",
   "/admin/finances": "القائمة المالية",
   "/admin/finances/expenses": "المصاريف وسندات الصرف",
+  "/admin/finances/receipts": "سندات القبض",
   "/admin/users": "إدارة المستخدمين",
   "/admin/users/roles": "الأدوار والصلاحيات",
   "/admin/warehouse": "الموارد",

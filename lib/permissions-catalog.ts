@@ -102,6 +102,14 @@ export const PERMISSION_CATALOG: PermissionPageDef[] = [
         { key: "expenses_void", label: "إلغاء قيد سند خاطئ مع حفظ السبب", sensitive: true },
         { key: "expenses_settle", label: "تسوية مصروفات الحفلات عند الإلغاء", sensitive: true },
       ] },
+      { key: "receipt_vouchers", label: "سندات القبض", actions: [
+        { key: "receipts_view", label: "عرض سندات القبض", sensitive: true },
+        { key: "receipts_create", label: "إنشاء وتعديل مسودة سند قبض" },
+        { key: "receipts_approve", label: "اعتماد سند قبض", sensitive: true },
+        { key: "receipts_print", label: "تنزيل سند قبض PDF" },
+        { key: "receipts_void", label: "إلغاء سند قبض مع حفظ السبب", sensitive: true },
+        { key: "vouchers_export", label: "تصدير سندات القبض والصرف إلى Excel", sensitive: true },
+      ] },
       {
         key: "summary",
         label: "الإجماليات",

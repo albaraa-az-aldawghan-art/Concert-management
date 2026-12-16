@@ -24,16 +24,16 @@ export function buildMaterialRequestsAggregatePdf(requests: MaterialRequest[], s
   const periodLabel = period.from || period.to ? ` · الفترة: ${escape(period.from || "البداية")} إلى ${escape(period.to || "النهاية")}` : "";
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
     @font-face{font-family:Cairo;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:100 900}
-    *{box-sizing:border-box}body{margin:0;background:#fff;color:#1c2d50;font-family:Cairo,Arial,sans-serif;font-size:9px}
+    *{box-sizing:border-box}body{margin:0;background:#fff;color:#1c2d50;font-family:Cairo,Arial,sans-serif;font-size:11px}
     .sheet{break-after:page}.sheet:last-child{break-after:auto}
     header{display:flex;justify-content:space-between;align-items:end;border-bottom:2px solid #1c2d50;margin-bottom:5px;padding-bottom:3px}
-    h1{font-size:16px;margin:0}.meta{font-size:8px;color:#64748b}table{width:100%;border-collapse:collapse;table-layout:fixed}
-    th,td{border:1px solid #d6deea;padding:1px 2px;line-height:1.1;vertical-align:middle;overflow-wrap:anywhere}
+    h1{font-size:16px;margin:0}.meta{font-size:10px;color:#64748b}table{width:100%;border-collapse:collapse;table-layout:fixed}
+    th,td{border:1px solid #d6deea;padding:2px 3px;line-height:1.4;vertical-align:middle;overflow-wrap:anywhere}
     th{background:#1c2d50;color:white;font-weight:700}td:nth-child(n+4),th:nth-child(n+4){text-align:center}
-    td{background:#fff}.group td{background:#e7edf7;font-weight:700;font-size:9px;padding:2px 4px}
+    td{background:#fff}.group td{background:#e7edf7;font-weight:700;font-size:11px;padding:2px 4px}
     .num{font-family:Arial,sans-serif;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
     tbody tr:nth-child(even):not(.group) td{background:#f8fafc}
-    .footer{margin-top:4px;color:#64748b;font-size:6px}
+    .footer{margin-top:4px;color:#64748b;font-size:9px}
   </style></head><body>${pages.map((page, pageIndex) => {
     let previousSection: MaterialSection | null = null;
     const body = page.map(({ request, line, section: rowSection }) => {

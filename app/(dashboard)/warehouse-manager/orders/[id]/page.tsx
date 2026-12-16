@@ -1,4 +1,5 @@
 "use client";
+import { useSheetPreview } from "@/lib/use-sheet-preview";
 
 /* تفاصيل طلب الموارد: مواد الحفلة وتأكيد التسليم والاستلام. */
 import { useEffect, useState } from "react";
@@ -30,13 +31,7 @@ export default function WarehouseOrderSheetPage() {
   const [printing, setPrinting] = useState(false);
 
   // Scale the fixed-width sheet down to fit small screens (preview only)
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => {
-    const calc = () => setZoom(Math.min(1, (window.innerWidth - 40) / 733));
-    calc();
-    window.addEventListener("resize", calc);
-    return () => window.removeEventListener("resize", calc);
-  }, []);
+  const { container, zoom } = useSheetPreview(733);
 
   /* لا استثناء بالاسم — الصلاحية وحدها تقرّر */
   const allowed = can("warehouse_orders");
@@ -132,7 +127,7 @@ export default function WarehouseOrderSheetPage() {
         }
       `}</style>
 
-      <div className="max-w-3xl mx-auto space-y-4">
+      <div ref={container} className="max-w-3xl mx-auto space-y-4">
         {/* Controls */}
         <div className="no-print flex items-center gap-2 flex-wrap">
           <Link href="/warehouse-manager/orders" className="flex items-center gap-1 text-sm text-[#1C2D50] font-semibold">

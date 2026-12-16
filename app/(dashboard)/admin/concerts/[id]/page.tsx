@@ -1,10 +1,11 @@
 "use client";
 
 /* تفاصيل الحفلة: التعديل والمواد والأكل والدفعات والمصروفات وخطوات التنفيذ وسجل التغييرات. */
+import { riyadhDateString } from "@/lib/event-date";
 import { LatinInput } from "@/components/ui/latin-input";
 import { ConcertClientEditor } from "@/components/ui/concert-client-editor";
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/contexts/AuthContext";
 import { getUpcomingConcerts, getConcertById, getConcertItems, updateConcert, updateConcertItem, updateConcertItemCount, deleteConcertItem, addConcertItem, getConcertPayments, addConcertPayment, deleteConcertPayment, addConcertLog, getConcertLogs, markConcertAsPaid, updateConcertItemCosts, cancelConcert, setConcertInvoice, setConcertLocation, runWorkflowStep, undoWorkflowStep, confirmWarehouseReturn, undoWarehouseReturn } from "@/lib/firestore/concerts";
@@ -33,7 +34,7 @@ import { formatDate, formatDateTime, formatTime, toLatinDigits } from "@/lib/uti
 import { normalizePurchaseOrderNumber, PURCHASE_ORDER_NUMBER_MAX_LENGTH } from "@/lib/concert-purchase-order";
 import { normalizeStatus, operationalStage } from "@/lib/concert-status";
 import { thumbUrl } from "@/lib/cloudinary";
-import { Calendar, MapPin, Users, Package, AlertTriangle, Pencil, Trash2, ChevronRight, Phone, UserRound, BadgeDollarSign, UtensilsCrossed, Plus, Banknote, CreditCard, Landmark, CalendarDays, Building2, Hash, CheckCircle2, Circle, Check, X, Banknote as BanknoteIcon, FileText, XCircle, Search, Navigation, UsersRound, Barcode, Receipt } from "lucide-react";
+import { Calendar, MapPin, Users, Package, AlertTriangle, Pencil, Trash2, ChevronRight, Phone, UserRound, BadgeDollarSign, UtensilsCrossed, Plus, Banknote, CreditCard, Landmark, CalendarDays, Building2, Hash, CheckCircle2, Check, X, FileText, XCircle, Search, Navigation, UsersRound, Barcode, Receipt } from "lucide-react";
 import { Timestamp } from "firebase/firestore";
 
 const METHOD_LABELS: Record<PaymentMethod, string> = { card: "شبكة", cash: "كاش", bank_transfer: "تحويل بنكي" };
@@ -56,7 +57,6 @@ const LocationPickerDynamic = dynamic(
 
 export default function AdminConcertDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const { showToast } = useToast();
   const { appUser, feat } = useAuth();
 
@@ -161,9 +161,7 @@ export default function AdminConcertDetailPage() {
   const [deleteFoodTarget, setDeleteFoodTarget] = useState<ConcertFood | null>(null);
   const [editFoodQtyTarget, setEditFoodQtyTarget] = useState<ConcertFood | null>(null);
   const [editFoodQtyValue, setEditFoodQtyValue] = useState("");
-  const [addFoodCategoryId, setAddFoodCategoryId] = useState("");
   const [addFoodCheck, setAddFoodCheck] = useState<Record<string, { checked: boolean; quantity: string }>>({});
-  const [addFoodSearch, setAddFoodSearch] = useState("");
 
   const [addItemType, setAddItemType] = useState<"" | "internal" | "external">("");
   const [addItemCheck, setAddItemCheck] = useState<Record<string, { checked: boolean; quantity: string }>>({});
@@ -624,7 +622,7 @@ export default function AdminConcertDetailPage() {
       type: expenseTypes[0]?.name ?? "",
       amount: "",
       vatIncluded: false,
-      invoiceDate: new Date().toISOString().slice(0, 10),
+      invoiceDate: riyadhDateString(new Date()),
       supplierName: "",
       description: "",
     });
@@ -1024,7 +1022,7 @@ export default function AdminConcertDetailPage() {
 
   function openDispense() {
     setDispenseItem(null);
-    setDispenseForm({ quantity: "", unitPrice: "", departmentName: costDepartments[0] ?? "", dispenseDate: new Date().toISOString().slice(0, 10) });
+    setDispenseForm({ quantity: "", unitPrice: "", departmentName: costDepartments[0] ?? "", dispenseDate: riyadhDateString(new Date()) });
     setShowDispense(true);
   }
 
@@ -2010,7 +2008,7 @@ export default function AdminConcertDetailPage() {
             أصناف الأكل ({concertFood.length})
           </h3>
           {sections.length > 0 && fx.foodAdd && (
-            <Button size="sm" onClick={() => { setAddFoodCategoryId(""); setAddFoodCheck({}); setAddFoodSearch(""); setShowFoodForm(true); }}>
+            <Button size="sm" onClick={() => { setAddFoodCheck({}); setShowFoodForm(true); }}>
               <Plus size={14} /> إضافة
             </Button>
           )}
@@ -2208,7 +2206,7 @@ export default function AdminConcertDetailPage() {
             <CostItemPicker items={costItems} onPick={pickDispenseItem} onScanMiss={handleDispenseScanMiss} showBalance />
           ) : (
             <>
-              {dispenseItem.expiryDate && dispenseItem.expiryDate < new Date().toISOString().slice(0, 10) && (
+              {dispenseItem.expiryDate && dispenseItem.expiryDate < riyadhDateString(new Date()) && (
                 <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
                   <AlertTriangle size={15} className="text-red-600 shrink-0 mt-0.5" />
                   <p className="text-xs text-red-600 leading-relaxed">
@@ -2303,7 +2301,7 @@ export default function AdminConcertDetailPage() {
             {/* Creation entry — always first */}
             <div className="relative flex gap-4 pb-5">
               <div className="relative z-10 w-6 h-6 rounded-full bg-[#D4DCE8] flex items-center justify-center shrink-0 mt-0.5">
-                <div className="w-2 h-2 rounded-full bg-[#EEF1F7]0" />
+                <div className="w-2 h-2 rounded-full bg-[#1C2D50]" />
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-800">تم إنشاء الحفلة</p>

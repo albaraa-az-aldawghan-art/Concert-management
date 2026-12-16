@@ -1,7 +1,7 @@
 "use client";
 
 /* إعدادات النظام المشتركة: الميزات المفعّلة والمسمّيات ونسبة الضريبة. */
-import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import {
   getSystemSettings, SystemSettings, DEFAULT_FEATURES, DEFAULT_LABELS,
   DEFAULT_IDLE_MONTHS, SystemFeatures,
@@ -33,17 +33,22 @@ export function SystemProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<SystemSettings>(fallback);
   const [loading, setLoading] = useState(true);
 
-  const reload = useCallback(async () => {
-    try {
-      setSettings(await getSystemSettings());
-    } catch {
-      setSettings(fallback);
-    } finally {
+  const pending = useRef<Promise<SystemSettings> | null>(null);
+  const reload = useCallback(() => {
+    const request = getSystemSettings().catch(() => fallback);
+    pending.current = request;
+    return request.then(next => {
+      if (request !== pending.current) return;
+      pending.current = null;
+      setSettings(next);
       setLoading(false);
-    }
+    });
   }, []);
 
-  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => {
+    void reload();
+    return () => { pending.current = null; };
+  }, [reload]);
 
   const feature = useCallback(
     (k: keyof SystemFeatures) => settings.features[k] !== false,

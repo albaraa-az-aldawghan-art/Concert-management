@@ -3,7 +3,7 @@
 /* نافذة التصدير إلى إكسل: اختيار السنة والأعمدة، ثم تنزيل الملف أو نسخ
    رابط دائم يُحدَّث تلقائياً من داخل إكسل. */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -22,14 +22,7 @@ interface KeyInfo {
   useCount: number; revoked: boolean;
 }
 
-export function ExportDialog({
-  open,
-  onClose,
-  kind,
-  columns,
-  title,
-  scope,
-}: {
+interface ExportDialogProps {
   open: boolean;
   onClose: () => void;
   /** مسار الـAPI: sales أو costs */
@@ -37,29 +30,39 @@ export function ExportDialog({
   columns: ExportColumn[];
   title: string;
   scope?: SalesExportScope;
-}) {
+}
+
+export function ExportDialog(props: ExportDialogProps) {
+  return props.open ? <OpenExportDialog key={props.kind} {...props} /> : null;
+}
+
+function OpenExportDialog({ open, onClose, kind, columns, title, scope }: ExportDialogProps) {
   const { appUser } = useAuth();
   const { showToast } = useToast();
   const isAdmin = appUser?.role === "admin";
 
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
-  const [picked, setPicked] = useState<string[]>([]);
+  const storeKey = `export-cols-${kind}`;
+  const [picked, setPicked] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(storeKey);
+      const keys = saved?.split(",").filter(k => columns.some(c => c.key === k));
+      if (keys?.length) return keys;
+    } catch { /* Storage is optional. */ }
+    return columns.filter(c => c.default).map(c => c.key);
+  });
   const [busy, setBusy] = useState(false);
   const [linkKey, setLinkKey] = useState<string | null>(null);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(false);
 
   /* الاختيار يُحفظ في المتصفح: من صدّر بأعمدة معيّنة يريدها المرة القادمة */
-  const storeKey = `export-cols-${kind}`;
-  useEffect(() => {
-    if (!open) return;
-    const saved = typeof window !== "undefined" ? localStorage.getItem(storeKey) : null;
-    const savedList = saved ? saved.split(",").filter((k) => columns.some((c) => c.key === k)) : [];
-    setPicked(savedList.length ? savedList : columns.filter((c) => c.default).map((c) => c.key));
-    setLinkKey(null);
-    setYear(thisYear);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  function choose(next: string[]) {
+    if (!next.length) return;
+    setPicked(next);
+    try { localStorage.setItem(storeKey, next.join(",")); } catch { /* Storage is optional. */ }
+  }
 
   const years = useMemo(() => {
     const list: number[] = [];
@@ -68,19 +71,12 @@ export function ExportDialog({
   }, [thisYear]);
 
   function toggle(key: string) {
-    setPicked((prev) => {
-      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
-      // عمود واحد على الأقل — ملف بلا أعمدة لا معنى له
-      if (next.length === 0) return prev;
-      localStorage.setItem(storeKey, next.join(","));
-      return next;
-    });
+    choose(picked.includes(key) ? picked.filter(k => k !== key) : [...picked, key]);
   }
 
   function setAll(all: boolean) {
     const next = all ? columns.map((c) => c.key) : columns.filter((c) => c.default).map((c) => c.key);
-    setPicked(next);
-    localStorage.setItem(storeKey, next.join(","));
+    choose(next);
   }
 
   const query = `year=${year}&cols=${picked.join(",")}`;
@@ -154,7 +150,11 @@ export function ExportDialog({
       : "";
 
   function copy(text: string) {
-    navigator.clipboard?.writeText(text).then(
+    if (!navigator.clipboard) {
+      showToast("تعذّر النسخ — انسخه يدوياً", "error");
+      return;
+    }
+    navigator.clipboard.writeText(text).then(
       () => showToast("نُسخ الرابط"),
       () => showToast("تعذّر النسخ — انسخه يدوياً", "error")
     );
@@ -202,8 +202,8 @@ export function ExportDialog({
             {columns.map((c) => {
               const on = picked.includes(c.key);
               return (
-                <button key={c.key} type="button" onClick={() => toggle(c.key)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-right transition-colors ${
+                <button key={c.key} type="button" aria-pressed={on} onClick={() => toggle(c.key)}
+                  className={`flex min-w-0 items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-right transition-colors ${
                     on ? "bg-[#EEF1F7] text-[#1C2D50] font-semibold" : "text-slate-600 hover:bg-slate-50"
                   }`}>
                   <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 ${
@@ -211,7 +211,7 @@ export function ExportDialog({
                   }`}>
                     {on && <Check size={11} className="text-white" />}
                   </span>
-                  <span className="truncate">{c.label}</span>
+                  <span className="min-w-0 break-words">{c.label}</span>
                 </button>
               );
             })}

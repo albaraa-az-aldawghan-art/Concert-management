@@ -3,7 +3,8 @@
 /* المطعم: تكاليفه تُحسب على أساس ما صُرف له شهرياً — مجاميع كل شهر
    وتفصيل كل صنف، مع إمكانية تسجيل الصرف في أي وقت. */
 
-import { useEffect, useMemo, useState } from "react";
+import { riyadhDateString } from "@/lib/event-date";
+import { useEffect, useState } from "react";
 import { matchesDate, periodBounds } from "@/lib/date-period";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
@@ -17,7 +18,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Actor } from "@/components/ui/actor";
 import { getCostOutgoing, getCostSettings, getCostItems } from "@/lib/firestore/costs";
-import { getSectionsOfChannel, itemsOfSection } from "@/lib/firestore/sales";
+import { getSectionsOfChannel } from "@/lib/firestore/sales";
 import { CostOutgoing, CostSettings, CostItem, SalesSection } from "@/types";
 import {
   UtensilsCrossed, ChevronRight, ChevronLeft, PackageMinus, Info,
@@ -82,23 +83,30 @@ export default function RestaurantPage() {
   const [month, setMonth] = useState(now.getMonth());
   const [detailPeriod, setDetailPeriod] = useState<"" | "week" | "next-week">("");
 
-  useEffect(() => { load(); }, []);
-
-  async function load() {
-    setLoading(true);
-    try{setVoucherRows((await api.get<{rows:typeof voucherRows}>("/api/expense-vouchers?restaurantCosts=1")).rows);setVoucherError("");}catch(e){setVoucherError(e instanceof Error?e.message:"تعذر جلب سندات الصرف");}
-    const [o, s, i, sec] = await Promise.all([
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!pageAllowed) return;
+    let active = true;
+    Promise.all([
+      api.get<{rows:typeof voucherRows}>("/api/expense-vouchers?restaurantCosts=1"),
       getCostOutgoing().catch(() => [] as CostOutgoing[]),
-      getCostSettings().catch(() => ({ units: [], departments: [] } as CostSettings)),
-      getCostItems().catch(() => [] as CostItem[]),
-      getSectionsOfChannel("restaurant").catch(() => [] as SalesSection[]),
-    ]);
-    setOutgoing(o);
-    setSettings(s);
-    setItems(i);
-    setSections(sec);
-    setLoading(false);
-  }
+      canDispense ? getCostSettings().catch(() => ({ units: [], departments: [] } as CostSettings)) : { units: [], departments: [] },
+      fr.byItem ? getCostItems().catch(() => [] as CostItem[]) : [],
+      fr.byItem ? getSectionsOfChannel("restaurant").catch(() => [] as SalesSection[]) : [],
+    ]).then(([vouchers, o, s, i, sec]) => {
+      if (!active) return;
+      setVoucherRows(vouchers.rows);
+      setVoucherError("");
+      setOutgoing(o);
+      setSettings(s);
+      setItems(i);
+      setSections(sec);
+      setLoading(false);
+    }).catch(e => {
+      if (active) setVoucherError(e instanceof Error ? e.message : "تعذر جلب سندات الصرف");
+    });
+    return () => { active = false; };
+  }, [pageAllowed, canDispense, fr.byItem, reload]);
 
   async function handleDownloadTemplate() {
     setDownloadingTemplate(true);
@@ -124,7 +132,7 @@ export default function RestaurantPage() {
 
   function openImport() {
     setImportFile(null);
-    setImportDate(new Date().toISOString().slice(0, 10));
+    setImportDate(riyadhDateString(new Date()));
     setImportDept(settings.departments[0]?.name ?? "");
     setImportResult(null);
     setShowImport(true);
@@ -152,7 +160,8 @@ export default function RestaurantPage() {
       if (!res.ok) throw new Error(json?.error ?? "تعذّر الاستيراد");
       setImportResult(json as RestaurantImportResult);
       showToast(`سُجّلت ${json.created} عملية منصرف`);
-      load();
+      setLoading(true);
+      setReload(n => n + 1);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "تعذّر الاستيراد", "error");
     } finally {
@@ -190,11 +199,13 @@ export default function RestaurantPage() {
   const byItem = new Map<string, { name: string; unit: string; qty: number; total: number }>();
   const byDept = new Map<string, number>();
   for (const o of monthRows) {
-    const cur = byItem.get(o.itemBarcode) ?? { name: o.itemName, unit: o.unit, qty: 0, total: 0 };
-    cur.qty += (o.quantity ?? 0) - (o.returnedQty ?? 0);
-    cur.total += o.totalCost ?? 0;
-    byItem.set(o.itemBarcode, cur);
-    byDept.set(o.departmentName, (byDept.get(o.departmentName) ?? 0) + (o.totalCost ?? 0));
+    if (fr.byItem) {
+      const cur = byItem.get(o.itemBarcode) ?? { name: o.itemName, unit: o.unit, qty: 0, total: 0 };
+      cur.qty += (o.quantity ?? 0) - (o.returnedQty ?? 0);
+      cur.total += o.totalCost ?? 0;
+      byItem.set(o.itemBarcode, cur);
+    }
+    if (fr.byDept) byDept.set(o.departmentName, (byDept.get(o.departmentName) ?? 0) + (o.totalCost ?? 0));
   }
   const itemRows = [...byItem.entries()]
     .map(([barcode, v]) => ({ barcode, ...v }))
@@ -205,7 +216,7 @@ export default function RestaurantPage() {
     sections.some((s) => (i.salesSections ?? []).includes(s.id))
   ).length;
 
-  if (appUser && !pageAllowed) {
+  if (!pageAllowed) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
   }
 
@@ -222,7 +233,7 @@ export default function RestaurantPage() {
             المطعم
           </h2>
           <p className="text-sm text-slate-500">
-            التكاليف على أساس المنصرف الشهري · {menuCount} صنف في قائمة المطعم
+            التكاليف على أساس المنصرف الشهري{fr.byItem && <> · {menuCount} صنف في قائمة المطعم</>}
           </p>
         </div>
         {canDispense && (
@@ -240,10 +251,11 @@ export default function RestaurantPage() {
       <div className="flex items-start gap-2.5 bg-orange-50 border border-orange-200 rounded-xl px-4 py-3 text-xs text-orange-800 leading-relaxed">
         <Info size={15} className="shrink-0 mt-0.5" />
         <p>
-          تكلفة المطعم = ما صُرف من الخامات على أقسامه. يُسجَّل الصرف بتنزيل القالب وتعبئة
-          الكمية المصروفة لكل صنف ثم رفعه — فيُسجَّل كل صف بكمية دفعة واحدة، ويُجمَّع هنا شهرياً.
-          وأصناف قائمة المطعم تُحدَّد من
-          <Link href="/admin/food" className="underline mx-1">منتجات البيع ← مبيعات المطعم</Link>.
+          تشمل تكلفة المطعم الخامات المصروفة وسندات الصرف المباشرة.
+          {canDispense && <> نزّل القالب وعبّئ الكمية المصروفة لكل صنف، ثم ارفع الملف لتسجيل الصرف.</>}
+          {fr.byItem && can("food") && <> تُحدَّد أصناف قائمة المطعم من
+            <Link href="/admin/food" className="underline mx-1">منتجات البيع ← مبيعات المطعم</Link>.
+          </>}
         </p>
       </div>
 
@@ -320,20 +332,20 @@ export default function RestaurantPage() {
             <Card className="bg-orange-50 border-orange-100">
               <p className="text-xs text-orange-700 font-semibold">تكلفة الفترة المختارة</p>
               <p className="text-lg font-bold text-orange-800 tabular-nums-auto mt-1">{money(monthTotal+periodVoucherCost)} ريال</p>
-              <p className="mt-1 text-xs text-slate-500">منها {money(periodVoucherCost)} ريال سندات صرف مباشرة، و{money(monthTotal)} ريال تكلفة مخزون. تفاصيل الأصناف أدناه تخص المخزون فقط.</p>
+              <p className="mt-1 text-xs text-slate-500">منها {money(periodVoucherCost)} ريال سندات صرف مباشرة، و{money(monthTotal)} ريال تكلفة مخزون.{fr.byItem && " تفاصيل الأصناف أدناه تخص المخزون فقط."}</p>
             </Card>
-            <Card>
+            {fr.ops && <Card>
               <p className="text-xs text-slate-500 font-semibold">عمليات الصرف</p>
               <p className="text-lg font-bold text-slate-700 tabular-nums-auto mt-1">{monthRows.length.toLocaleString("en-US")}</p>
-            </Card>
-            <Card>
+            </Card>}
+            {fr.byItem && <Card>
               <p className="text-xs text-slate-500 font-semibold">أصناف مختلفة</p>
               <p className="text-lg font-bold text-slate-700 tabular-nums-auto mt-1">{itemRows.length.toLocaleString("en-US")}</p>
-            </Card>
+            </Card>}
           </div>
 
           {/* حسب القسم */}
-          {byDept.size > 0 && (
+          {fr.byDept && byDept.size > 0 && (
             <Card>
               <p className="font-bold text-slate-800 mb-2 flex items-center gap-2">
                 <Layers size={15} className="text-slate-500" /> حسب القسم
@@ -349,11 +361,11 @@ export default function RestaurantPage() {
           )}
 
           {/* حسب الصنف */}
-          {itemRows.length === 0 ? (
+          {fr.byItem && (itemRows.length === 0 ? (
             <Card className="flex flex-col items-center py-12 text-slate-400">
               <PackageMinus size={40} className="mb-3 opacity-40" />
               <p>لا يوجد منصرف على المطعم في {detailLabel}</p>
-              <p className="text-xs mt-1">سجّله من صفحة المنصرف على أحد أقسام المطعم</p>
+              {canDispense && <p className="text-xs mt-1">سجّله من صفحة المنصرف على أحد أقسام المطعم</p>}
             </Card>
           ) : (
             <Card className="overflow-x-auto p-0">
@@ -401,22 +413,24 @@ export default function RestaurantPage() {
                 </tbody>
               </table>
             </Card>
-          )}
+          ))}
 
           {/* آخر العمليات */}
-          {monthRows.length > 0 && (
+          {fr.ops && monthRows.length > 0 && (
             <Card>
               <p className="font-bold text-slate-800 mb-2">عمليات الصرف في الفترة المختارة</p>
               <div className="space-y-1.5 max-h-72 overflow-y-auto">
                 {[...monthRows]
                   .sort((a, b) => (b.dispenseDate ?? "").localeCompare(a.dispenseDate ?? ""))
                   .map((o) => (
-                    <div key={o.id} className="flex items-center gap-2 border border-slate-100 rounded-lg px-3 py-2">
-                      <span className="text-sm text-slate-800 truncate flex-1 min-w-0">{o.itemName}</span>
-                      <span className="text-xs text-slate-500 tabular-nums-auto shrink-0">
-                        {o.quantity.toLocaleString("en-US")} {o.unit}
-                      </span>
-                      <span className="text-xs text-slate-400 shrink-0">{o.departmentName}</span>
+                    <div key={o.id} className="flex flex-wrap items-center gap-2 border border-slate-100 rounded-lg px-3 py-2">
+                      {fr.byItem && <>
+                        <span className="text-sm text-slate-800 flex-1 min-w-28 break-words">{o.itemName}</span>
+                        <span className="text-xs text-slate-500 tabular-nums-auto shrink-0">
+                          {o.quantity.toLocaleString("en-US")} {o.unit}
+                        </span>
+                      </>}
+                      {fr.byDept && <span className="text-xs text-slate-400 break-words">{o.departmentName}</span>}
                       <span className="text-xs font-semibold text-[#1C2D50] tabular-nums-auto shrink-0">
                         {money(o.totalCost ?? 0)}
                       </span>
@@ -431,7 +445,7 @@ export default function RestaurantPage() {
       )}
 
       {/* رفع ملف منصرف المطعم الممتلئ */}
-      <Modal open={showImport} onClose={() => setShowImport(false)} title="رفع ملف منصرف المطعم">
+      <Modal open={canDispense && showImport} onClose={() => setShowImport(false)} title="رفع ملف منصرف المطعم">
         <div className="space-y-4">
           <p className="text-xs text-slate-500 leading-relaxed">
             نزّل القالب أولاً وعبّئ عمود «الكمية المصروفة» للأصناف التي صُرفت — اترك الباقي فارغاً،

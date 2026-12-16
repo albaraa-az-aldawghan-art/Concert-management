@@ -53,6 +53,8 @@ export interface MaterialReceiptLine {
   purchaseUnit: string;
   purchaseToIssue: number;
   quantity: number;
+  /** Only set for deliveries entered in purchase units, before stock rounding. */
+  purchaseQuantity?: number;
   priceBeforeVat?: number;
 }
 export interface MaterialReceipt {
@@ -88,6 +90,17 @@ export const MATERIAL_STATES: Record<MaterialRequestState, string> = {
   completed: "مكتمل", cancelled: "أُلغي المتبقي",
 };
 export const materialRound = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+/** Quantities, prices and conversion factors use two decimals. Round only the final ratio. */
+export function materialAmount(quantity: number, rate: number, divisor = 1): number {
+  const values = [quantity, rate, divisor];
+  const scaled = values.map(value => Math.round(value * 100));
+  // Preserve legacy higher-precision factors and tolerate incomplete input in the form preview.
+  if (scaled[2] <= 0 || scaled.some((n, i) => !Number.isSafeInteger(n) || n < 0 || n / 100 !== values[i])) {
+    return materialRound(quantity / divisor * rate);
+  }
+  const [q, r, d] = scaled.map(n => BigInt(n));
+  return Number((q * r + d / BigInt(2)) / d) / 100;
+}
 export const materialRemaining = (line: Pick<MaterialRequestLine, "requested" | "received" | "cancelled">) =>
   Math.max(0, materialRound(line.requested - line.received - line.cancelled));
 export function materialState(lines: MaterialRequestLine[]): MaterialRequestState {

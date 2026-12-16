@@ -93,7 +93,9 @@ try {
   await page.waitForSelector('[role="alert"]');
   assert.equal(await page.$$eval("li", list => list.length), 0);
   await page.evaluate(() => { window.__deny = false; window.__render(false, true); });
-  await page.waitForFunction(() => window.__events.length > 0);
+  // The async feed pushes the controls down when its five entries arrive.
+  // Wait for both the tracker and the feed before aiming the pointer.
+  await page.waitForFunction(() => window.__events.length > 0 && document.querySelectorAll("li").length === 5);
   await page.click("#save");
   await page.type("#password", "PRIVATE");
   await page.click("#disabled");

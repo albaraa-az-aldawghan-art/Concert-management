@@ -1,4 +1,6 @@
 "use client";
+import { riyadhDateString } from "@/lib/event-date";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* أصناف التكاليف: التسجيل وتوليد الباركود وطباعة الملصقات والوحدات والأقسام. */
 import { LatinInput } from "@/components/ui/latin-input";
@@ -79,7 +81,7 @@ function ItemRow({
   isSectionsSaving: boolean;
 }) {
   const balance = (item.totalIn ?? 0) - (item.totalOut ?? 0);
-  const expired = !!item.expiryDate && item.expiryDate < new Date().toISOString().slice(0, 10);
+  const expired = !!item.expiryDate && item.expiryDate < riyadhDateString(new Date());
   const kind = kindOf(item);
   const kindClass = kind === "produced" ? "bg-violet-50 text-violet-700" : kind === "sale" ? "bg-amber-50 text-amber-700" : "bg-teal-50 text-teal-700";
   const selectedSectionIds = item.salesSections ?? [];
@@ -245,7 +247,6 @@ export function CostItemsPanel() {
   const canConfig = isAdmin || feat("costs", "item_config");
   const canExport = isAdmin || feat("costs", "export");
   const showDates = isAdmin || feat("costs", "if_dates");
-  const showAvgCost = isAdmin || feat("costs", "if_avg_cost");
 
   const [items, setItems] = useState<CostItem[]>([]);
   const [settings, setSettings] = useState<CostSettings>({ units: [], departments: [] });
@@ -259,7 +260,6 @@ export function CostItemsPanel() {
   const [balRange, setBalRange] = useState({ min: "", max: "" });
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
-  const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
   const [savingSectionItems, setSavingSectionItems] = useState<Set<string>>(() => new Set());
 
@@ -286,7 +286,7 @@ export function CostItemsPanel() {
   const [deptInput, setDeptInput] = useState("");
 
   useEffect(() => { load(); }, []);
-  useEffect(() => { setPage(1); }, [search, kindFilter, unitFilter, balRange]);
+  const [page, setPage] = useFilteredPage(search, kindFilter, unitFilter, balRange);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));

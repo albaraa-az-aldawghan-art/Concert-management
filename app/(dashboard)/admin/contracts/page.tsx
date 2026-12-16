@@ -2,6 +2,7 @@
 
 /* التعاقدات: عقود الجهات بمددها وبنودها، وتكلفة ما صُرف عليها وربحيتها. */
 
+import { riyadhDateString } from "@/lib/event-date";
 import { LatinInput } from "@/components/ui/latin-input";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -136,7 +137,7 @@ export default function ContractsPage() {
     setEditTarget(null);
     setContractType("");
     setPriceSectionId("");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = riyadhDateString(new Date());
     setForm({ name: "", clientName: "", clientPhone: "", startDate: today, endDate: "", totalValue: "", vatRate: "15", notes: "" });
     setTerms([]);
     setTermSearch("");

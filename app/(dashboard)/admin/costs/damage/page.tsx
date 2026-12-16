@@ -1,4 +1,6 @@
 "use client";
+import { riyadhDateString } from "@/lib/event-date";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* التالف: خسائر المستودع وما تلف بعد الصرف — لا تُحمَّل على أي حفلة. */
 import { useEffect, useState } from "react";
@@ -23,7 +25,7 @@ function CostsDamagePageInner() {
   const { appUser, can, feat } = useAuth();
   const { showToast } = useToast();
   const isAdmin = appUser?.role === "admin";
-  const pageAllowed = isAdmin || (appUser?.role === "custom" && can("costs"));
+  const hasCosts = isAdmin || can("costs");
   const canRecord = isAdmin || feat("costs", "dmg_add");
   const canView = isAdmin || feat("costs", "dmg_view");
   const canDelete = isAdmin || feat("costs", "dmg_delete");
@@ -38,21 +40,23 @@ function CostsDamagePageInner() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
-  const [page, setPage] = useState(1);
 
   const [showAdd, setShowAdd] = useState(false);
   const [picked, setPicked] = useState<CostItem | null>(null);
   const [form, setForm] = useState({ quantity: "", reason: "", date: "" });
   const [deleteTarget, setDeleteTarget] = useState<CostDamage | null>(null);
 
-  useEffect(() => { setPage(1); }, [search, dateF]);
-  useEffect(() => { load(); }, []);
+  const [page, setPage] = useFilteredPage(search, dateF);
+  const pageAllowed = hasCosts && (canView || canRecord);
+  useEffect(() => {
+    if (pageAllowed) void load();
+  }, [pageAllowed, canView, canRecord]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
     setLoading(true);
     const [d, i] = await Promise.all([
-      getCostDamages().catch(() => [] as CostDamage[]),
-      getCostItems().catch(() => [] as CostItem[]),
+      canView ? getCostDamages().catch(() => [] as CostDamage[]) : [],
+      canRecord ? getCostItems().catch(() => [] as CostItem[]) : [],
     ]);
     setEntries(d);
     setItems(i);
@@ -61,7 +65,7 @@ function CostsDamagePageInner() {
 
   function openAdd() {
     setPicked(null);
-    setForm({ quantity: "", reason: "", date: new Date().toISOString().slice(0, 10) });
+    setForm({ quantity: "", reason: "", date: riyadhDateString(new Date()) });
     setShowAdd(true);
   }
 
@@ -105,7 +109,7 @@ function CostsDamagePageInner() {
     }
   }
 
-  if (appUser && !pageAllowed) {
+  if (!pageAllowed) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
   }
 
@@ -130,7 +134,7 @@ function CostsDamagePageInner() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-800">التالف</h2>
-          <p className="text-sm text-slate-500">{entries.length} قيد تالف — خسائر لا تُحمَّل على أي حفلة</p>
+          {canView && <p className="text-sm text-slate-500">{entries.length} قيد تالف — خسائر لا تُحمَّل على أي حفلة</p>}
         </div>
         {canRecord && (
           <Button onClick={openAdd}>
@@ -139,6 +143,7 @@ function CostsDamagePageInner() {
         )}
       </div>
 
+      {canView && <>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card className="bg-red-50 border-red-100">
           <p className="text-xs text-red-600 font-semibold flex items-center gap-1.5"><AlertTriangle size={13} /> إجمالي التالف</p>
@@ -218,8 +223,9 @@ function CostsDamagePageInner() {
       )}
 
       <Pagination page={safePage} totalPages={totalPages} onChange={setPage} />
+      </>}
 
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="تسجيل تالف من المستودع">
+      <Modal open={canRecord && showAdd} onClose={() => setShowAdd(false)} title="تسجيل تالف من المستودع">
         <div className="space-y-4">
           <CostItemPicker
             items={items}
@@ -262,7 +268,7 @@ function CostsDamagePageInner() {
       </Modal>
 
       <ConfirmModal
-        open={!!deleteTarget}
+        open={canView && !!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="حذف قيد التالف"

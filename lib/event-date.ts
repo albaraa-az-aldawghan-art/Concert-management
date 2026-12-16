@@ -1,7 +1,11 @@
+const riyadhCalendar = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
 /** يوم الرياض، مستقل عن لغة الجهاز والمنطقة الزمنية للمتصفح أو الخادم. */
 export function riyadhDateString(date: Date): string {
   if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const parts = riyadhCalendar.formatToParts(date);
   const part = (type: string) => parts.find(value => value.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
 }

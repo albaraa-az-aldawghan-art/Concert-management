@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { FieldPath, FieldValue, type Firestore } from "firebase-admin/firestore";
 import { ApiError } from "@/lib/server/guard";
 import { isPurchaseRawItem } from "@/lib/purchase-options";
-import { MATERIAL_SECTIONS, materialSections, materialMatchesSection, materialRemaining, materialRound as r2, materialSearchKey, materialState, type MaterialSection, type MaterialRequest, type MaterialRequestLine, type MaterialReceipt, type MaterialReceiptLine, type MaterialChoice } from "@/lib/material-requests";
+import { MATERIAL_SECTIONS, materialSections, materialMatchesSection, materialRemaining, materialAmount, materialRound as r2, materialSearchKey, materialState, type MaterialSection, type MaterialRequest, type MaterialRequestLine, type MaterialReceipt, type MaterialReceiptLine, type MaterialChoice } from "@/lib/material-requests";
 import { materialSearchKeys, runMaterialStockTransaction } from "@/lib/server/material-stock-transaction";
 
 type Row = FirebaseFirestore.DocumentData; // Validated at the service boundary.
@@ -47,8 +47,10 @@ function assertRaw(item: Row | undefined): asserts item is Row {
   if (!item || !isPurchaseRawItem(item)) throw new ApiError("يمكن طلب المواد الخام المسجلة فقط");
 }
 const balance = (i: Row) => r2((i.totalIn ?? 0) - (i.totalOut ?? 0));
-function incomingValue(quantity: number, factor: number, price: number) {
-  const value = r2(quantity / factor * price);
+function incomingValue(line: MaterialReceiptLine, price: number) {
+  const value = line.purchaseQuantity === undefined
+    ? materialAmount(line.quantity, price, line.purchaseToIssue)
+    : materialAmount(line.purchaseQuantity, price);
   if (!Number.isFinite(value) || value > 1e12) throw new ApiError("إجمالي المادة يتجاوز الحد المسموح؛ راجع الكمية والسعر");
   return value;
 }
@@ -77,7 +79,7 @@ function cleanRequest(input: RequestInput) {
 function makeLine(input: RequestInput["lines"][number], item: Row | undefined): MaterialRequestLine {
   assertRaw(item);
   const factor = Number(item.purchaseToIssue) > 0 ? Number(item.purchaseToIssue) : 1;
-  const requested = r2(input.quantity * (input.enteredUnit === "purchase" ? factor : 1));
+  const requested = materialAmount(input.quantity, input.enteredUnit === "purchase" ? factor : 1);
   materialNumber(requested, "الكمية بعد التحويل");
   return { barcode: input.barcode, section: input.section, name: item.name, unit: item.unit, purchaseUnit: item.purchaseUnit || item.unit, purchaseToIssue: factor,
     enteredUnit: input.enteredUnit, enteredQuantity: input.quantity, requested, received: 0, posted: 0, cancelled: 0, balanceAtRequest: balance(item), minimumAtRequest: item.minimumStock ?? 0, sections: materialSections(item.materialSections) };
@@ -116,6 +118,10 @@ export async function editMaterialRequest(db: Firestore, uid: string, all: boole
     const lines = clean.lines.map(l => makeLine(l, items.get(l.barcode)!));
     const section = clean.section;
     if (input.assignedTo !== undefined && clean.assignedTo !== (old.assignedTo ?? null)) throw new ApiError("استخدم توجيه الطلب لتغيير الموظف");
+    if (old.assignedTo && old.section !== section) {
+      const notification = db.collection("users").doc(old.assignedTo).collection("notifications").doc(ref.id);
+      if ((await tx.get(notification)).exists) tx.update(notification, { section });
+    }
     barcodes.forEach((b, i) => {
       if (!snaps[i].exists) throw new ApiError("إحدى المواد غير موجودة");
       const delta = (lines.find(l => l.barcode === b)?.requested ?? 0) - (old.lines.find(l => l.barcode === b)?.requested ?? 0);
@@ -179,10 +185,11 @@ export async function receiveMaterialRequest(db: Firestore, uid: string, all: bo
       if (l.enteredUnit !== "stock" && l.enteredUnit !== "purchase") throw new ApiError("وحدة الاستلام غير صحيحة");
       const original = request.lines.find(r => r.barcode === l.barcode);
       if (!original || original.cancelled > 0 || materialRemaining(original) === 0) throw new ApiError("المادة مكتملة أو ملغاة أو ليست في الطلب");
-      const quantity = r2(l.quantity * (l.enteredUnit === "purchase" ? original.purchaseToIssue : 1));
+      const quantity = materialAmount(l.quantity, l.enteredUnit === "purchase" ? original.purchaseToIssue : 1);
       materialNumber(quantity, "الكمية بعد التحويل");
       if (quantity > materialRemaining(original) + 0.001 && !overreceive) throw new ApiError("استلام الزيادة يحتاج صلاحية مستقلة", 403);
-      return { barcode: original.barcode, name: original.name, unit: original.unit, purchaseUnit: original.purchaseUnit, purchaseToIssue: original.purchaseToIssue, quantity } satisfies MaterialReceiptLine;
+      return { barcode: original.barcode, name: original.name, unit: original.unit, purchaseUnit: original.purchaseUnit, purchaseToIssue: original.purchaseToIssue, quantity,
+        ...(l.enteredUnit === "purchase" ? { purchaseQuantity: l.quantity } : {}) } satisfies MaterialReceiptLine;
     });
     const itemRefs = selected.map(l => db.collection("cost_items").doc(l.barcode));
     const snaps = await Promise.all(itemRefs.map(r => tx.get(r)));
@@ -200,7 +207,7 @@ export async function receiveMaterialRequest(db: Firestore, uid: string, all: bo
       const patch: Row = { materialOpenQuantity: counter(item, "materialOpenQuantity", -outstandingUsed) };
       if (invoice) {
         const price = invoice.prices.get(line.barcode)!;
-        const value = incomingValue(line.quantity, line.purchaseToIssue, price); total = r2(total + value);
+        const value = incomingValue(line, price); total = r2(total + value);
         patch.totalIn = r2((item.totalIn ?? 0) + line.quantity); patch.totalInValue = r2((item.totalInValue ?? 0) + value);
         const incomingRef = db.collection("cost_incoming").doc();
         tx.create(incomingRef, incomingData(line, price, value, supplierName, invoice, receiptRef.id, id, uid));
@@ -217,7 +224,7 @@ export async function receiveMaterialRequest(db: Firestore, uid: string, all: bo
 }
 function incomingData(line: MaterialReceiptLine, price: number, value: number, supplierName: string, invoice: { invoiceNumber: string; invoiceDate: string }, receiptId: string, requestId: string, uid: string) {
   return { itemBarcode: line.barcode, itemName: line.name, unit: line.unit, dispenseUnit: line.unit, purchaseUnit: line.purchaseUnit, purchaseToIssue: line.purchaseToIssue,
-    purchaseQuantity: line.quantity / line.purchaseToIssue, quantity: line.quantity, priceBeforeVat: price, totalBeforeVat: value, supplierName, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate,
+    purchaseQuantity: line.purchaseQuantity ?? line.quantity / line.purchaseToIssue, quantity: line.quantity, priceBeforeVat: price, totalBeforeVat: value, supplierName, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate,
     invoiceId: receiptId, materialRequestId: requestId, materialReceiptId: receiptId, createdAt: new Date(), createdBy: uid };
 }
 
@@ -239,7 +246,7 @@ export async function postMaterialInvoice(db: Firestore, uid: string, all: boole
     receipt.lines.forEach((line, i) => {
       const item = snaps[i].data(); assertRaw(item);
       if (item!.unit !== line.unit) throw new ApiError("وحدة الصنف تغيّرت؛ راجع الاستلام");
-      const price = invoice.prices.get(line.barcode)!, value = incomingValue(line.quantity, line.purchaseToIssue, price); total = r2(total + value);
+      const price = invoice.prices.get(line.barcode)!, value = incomingValue(line, price); total = r2(total + value);
       tx.update(itemRefs[i], { materialPendingQuantity: counter(item!, "materialPendingQuantity", -line.quantity), totalIn: r2((item!.totalIn ?? 0) + line.quantity), totalInValue: r2((item!.totalInValue ?? 0) + value) });
       tx.create(db.collection("cost_incoming").doc(), incomingData(line, price, value, receipt.supplierName, invoice, receiptId, id, uid));
     });

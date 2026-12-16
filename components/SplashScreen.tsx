@@ -2,23 +2,29 @@
 
 /* شاشة البداية عند فتح التطبيق. */
 import { useEffect, useState } from "react";
+import Image from "next/image";
 
 export default function SplashScreen() {
   const [visible, setVisible] = useState(false);
   const [fadeOut, setFadeOut] = useState(false);
 
   useEffect(() => {
-    const alreadyShown = sessionStorage.getItem("splashShown");
-    if (alreadyShown) return;
+    try {
+      if (sessionStorage.getItem("splashShown")) return;
+    } catch {
+      // Some mobile browsers block storage in private sessions.
+      return;
+    }
 
-    setVisible(true);
+    const showTimer = setTimeout(() => setVisible(true), 0);
     const fadeTimer = setTimeout(() => setFadeOut(true), 2000);
     const hideTimer = setTimeout(() => {
       setVisible(false);
-      sessionStorage.setItem("splashShown", "1");
+      try { sessionStorage.setItem("splashShown", "1"); } catch { /* Storage is optional. */ }
     }, 2600);
 
     return () => {
+      clearTimeout(showTimer);
       clearTimeout(fadeTimer);
       clearTimeout(hideTimer);
     };
@@ -42,8 +48,11 @@ export default function SplashScreen() {
         pointerEvents: "all",
       }}
     >
-      <img
+      <Image
         src="/logo.jpg"
+        width={200}
+        height={200}
+        unoptimized
         alt="الفريج"
         style={{
           width: 200,

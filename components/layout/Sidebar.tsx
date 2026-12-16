@@ -95,6 +95,7 @@ const adminNav: NavItem[] = [
     section: "المالية",
     children: [
       { label: "المصاريف وسندات الصرف", href: "/admin/finances/expenses", icon: <FileSignature size={15} /> },
+      { label: "سندات القبض", href: "/admin/finances/receipts", icon: <FileSignature size={15} /> },
       { label: "ربحية الحفلات", href: "/admin/profitability", icon: <TrendingUp size={15} /> },
       { label: "الخسائر", href: "/admin/missing-items", icon: <AlertTriangle size={15} /> },
       { label: "التالف", href: "/admin/costs/damage", icon: <AlertTriangle size={15} /> },
@@ -317,13 +318,15 @@ function SidebarContent({ appUser, roleLabel, pathname, navItems, onClose, onSig
 
 /** روابط تحتاج صلاحية فرعية داخل صفحتها لا مجرّد فتح الصفحة — فمن يملك
  *  «الإنتاج» وحده من التكاليف لا يرى «الوارد» إن لم يُمنحه صراحةً */
-const NAV_FEATURE: Record<string, string> = {
-  "/admin/costs/incoming":   "in_view",
-  "/admin/costs/production": "prod_view",
-  "/admin/costs/outgoing":   "out_view",
-  "/admin/costs/damage":     "dmg_view",
-  "/admin/costs/balance":    "bal_view",
-  "/admin/control":          "control",
+const NAV_FEATURE: Record<string, string[]> = {
+  "/admin/finances/expenses": ["expenses_view"],
+  "/admin/finances/receipts": ["receipts_view"],
+  "/admin/costs/incoming": ["in_view", "in_add"],
+  "/admin/costs/production": ["prod_view", "prod_add"],
+  "/admin/costs/outgoing": ["out_view", "req_approve", "req_view", "out_add"],
+  "/admin/costs/damage": ["dmg_view", "dmg_add"],
+  "/admin/costs/balance": ["bal_view"],
+  "/admin/control": ["control"],
 };
 
 /** يبني قائمة الدور المخصص من adminNav نفسها — لا نسخة موازية قد تفترق
@@ -344,7 +347,7 @@ function filterNavForCustomRole(
     const feature = NAV_FEATURE[item.href];
     const visible = item.href === "/admin/costs/material-requests"
       ? can("costs") && ["mat_view", "mat_view_all", "mat_create", "mat_auto", "mat_classify"].some(key => feat("costs", key))
-      : page === null ? true : feature ? can(page) && feat(page, feature) : can(page);
+      : page === null ? true : feature ? can(page) && feature.some(key => feat(page, key)) : can(page);
 
     if (visible) {
       result.push(children && children.length > 0 ? { ...item, children } : { label: item.label, href: item.href, icon: item.icon, section: item.section });

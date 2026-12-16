@@ -20,7 +20,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useAuth } from "@/contexts/AuthContext";
-import { getWarehouseItems, addWarehouseItem, updateWarehouseItem, deleteWarehouseItem, updateWarehouseItemsOrder, getWarehouseCategories, updateWarehouseCategories } from "@/lib/firestore/warehouse";
+import { previewAvailableCount, getWarehouseItems, addWarehouseItem, updateWarehouseItem, deleteWarehouseItem, updateWarehouseItemsOrder, getWarehouseCategories, updateWarehouseCategories } from "@/lib/firestore/warehouse";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -59,8 +59,8 @@ function SortableItemRow({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id, disabled: !canReorder });
 
-  const used = item.totalCount - item.availableCount;
-  const ratio = item.totalCount > 0 ? item.availableCount / item.totalCount : 0;
+  const used = Number.isFinite(item.totalCount) && Number.isFinite(item.availableCount) ? item.totalCount - item.availableCount : "—";
+  const ratio = item.totalCount > 0 && Number.isFinite(item.availableCount) ? Math.min(1, Math.max(0, item.availableCount / item.totalCount)) : 0;
 
   return (
     <tr
@@ -142,7 +142,7 @@ function SortableItemRow({
               className={`h-1.5 rounded-full transition-all ${
                 ratio > 0.5 ? "bg-emerald-500" : ratio > 0.2 ? "bg-orange-400" : "bg-red-400"
               }`}
-              style={{ width: `${Math.max(ratio * 100, 2)}%` }}
+              style={{ width: `${ratio * 100}%` }}
             />
           </div>
         </td>
@@ -151,7 +151,7 @@ function SortableItemRow({
         {(canEdit || canDelete) && (
           <div className="flex gap-1 justify-end">
             {canEdit && (
-              <button onClick={() => onEdit(item)} className="p-1.5 text-slate-400 hover:text-[#1C2D50] transition-colors">
+              <button aria-label={`تعديل ${item.name}`} onClick={() => onEdit(item)} className="p-1.5 text-slate-400 hover:text-[#1C2D50] transition-colors">
                 <Pencil size={14} />
               </button>
             )}
@@ -169,8 +169,7 @@ function SortableItemRow({
 
 export default function AdminWarehousePage() {
   const { showToast } = useToast();
-  const { can, feat } = useAuth();
-  const canView = can("warehouse");
+  const { feat } = useAuth();
   const canAdd = feat("warehouse", "add");
   const canEdit = feat("warehouse", "edit");
   const canDelete = feat("warehouse", "delete");
@@ -204,7 +203,6 @@ export default function AdminWarehousePage() {
   const [form, setForm] = useState({
     name: "",
     totalCount: "",
-    availableCount: "",
     type: "internal" as "internal" | "external",
     category: "",
     pricePerUnit: "",
@@ -250,21 +248,27 @@ export default function AdminWarehousePage() {
     setImageUrl(null);
   }
 
-  useEffect(() => { loadItems(); }, []);
-
-  async function loadItems() {
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const [data, savedCategories] = await Promise.all([getWarehouseItems(), getWarehouseCategories()]);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    Promise.all([getWarehouseItems(), getWarehouseCategories()]).then(([data, savedCategories]) => {
+      if (!active) return;
       setItems(data);
       setCategories(savedCategories);
-    } catch (err) {
+    }).catch((err) => {
+      if (!active) return;
       setLoadError(true);
       showToast(err instanceof Error ? err.message : "تعذّر تحميل الموارد", "error");
-    } finally {
-      setLoading(false);
-    }
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [refresh, showToast]);
+
+  function loadItems() {
+    setLoading(true);
+    setLoadError(false);
+    setRefresh((version) => version + 1);
   }
 
   function openEdit(item: WarehouseItem) {
@@ -272,7 +276,6 @@ export default function AdminWarehousePage() {
     setForm({
       name: item.name,
       totalCount: item.totalCount === 0 ? "" : String(item.totalCount),
-      availableCount: item.availableCount === 0 ? "" : String(item.availableCount),
       type: item.type,
       category: item.category ?? "",
       pricePerUnit: (item.pricePerUnit ?? 0) === 0 ? "" : String(item.pricePerUnit),
@@ -284,10 +287,9 @@ export default function AdminWarehousePage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const total = parseInt(form.totalCount);
-    const available = parseInt(form.availableCount);
-    if (available > total) {
-      showToast("الكمية المتوفرة لا تتجاوز الإجمالي", "error");
+    const total = Number(form.totalCount);
+    if (!Number.isSafeInteger(total) || total < 1) {
+      showToast("أدخل عددًا صحيحًا موجبًا للإجمالي", "error");
       setSaving(false);
       return;
     }
@@ -305,7 +307,6 @@ export default function AdminWarehousePage() {
         await updateWarehouseItem(editTarget.id, {
           name: form.name,
           totalCount: total,
-          availableCount: available,
           type: form.type,
           category: form.category || null,
           pricePerUnit,
@@ -317,7 +318,6 @@ export default function AdminWarehousePage() {
         await addWarehouseItem({
           name: form.name,
           totalCount: total,
-          availableCount: available,
           type: form.type,
           category: form.category || null,
           pricePerUnit,
@@ -326,7 +326,7 @@ export default function AdminWarehousePage() {
         showToast("تم إضافة المادة بنجاح");
         setShowAdd(false);
       }
-      setForm({ name: "", totalCount: "", availableCount: "", type: "internal", category: "", pricePerUnit: "" });
+      setForm({ name: "", totalCount: "", type: "internal", category: "", pricePerUnit: "" });
       resetImage();
       loadItems();
     } catch (err) {
@@ -489,7 +489,7 @@ export default function AdminWarehousePage() {
             </label>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className={fw.available ? "grid grid-cols-2 gap-3" : ""}>
           <Input
             label="العدد الإجمالي"
             type="number"
@@ -497,13 +497,9 @@ export default function AdminWarehousePage() {
             value={form.totalCount}
             onChange={(e) => setForm({ ...form, totalCount: e.target.value })}
             required />
-          <Input
-            label="المتوفر حالياً"
-            type="number"
-            min={0}
-            value={form.availableCount}
-            onChange={(e) => setForm({ ...form, availableCount: e.target.value })}
-            required />
+          {fw.available && <Input label="المتوفر المتوقع" readOnly
+            value={previewAvailableCount(form.totalCount, editTarget)}
+            helperText="يُحسب بعد خصم المحجوز عند الحفظ" />}
         </div>
         <Select
           label="القسم"
@@ -558,7 +554,7 @@ export default function AdminWarehousePage() {
             {items.length} مادة في {categories.length} قسم
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {canExport && (
             <Button variant="secondary" loading={exporting} onClick={handleExport}>
               <FileSpreadsheet size={16} />
@@ -569,7 +565,7 @@ export default function AdminWarehousePage() {
             <Button variant="outline" onClick={() => setShowCategories(true)}><FolderPlus size={16} /> إدارة الأقسام</Button>
           )}
           {canAdd && (
-            <Button onClick={() => { setForm({ name: "", totalCount: "", availableCount: "", type: "internal", category: "", pricePerUnit: "" }); resetImage(); setShowAdd(true); }}>
+            <Button onClick={() => { setForm({ name: "", totalCount: "", type: "internal", category: "", pricePerUnit: "" }); resetImage(); setShowAdd(true); }}>
               <Plus size={16} />
               إضافة مادة
             </Button>
@@ -677,7 +673,7 @@ export default function AdminWarehousePage() {
       )}
 
       {/* Add Modal */}
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="إضافة مادة جديد">
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="إضافة مادة جديدة">
         {renderForm(false)}
       </Modal>
 

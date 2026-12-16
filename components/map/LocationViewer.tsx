@@ -33,8 +33,11 @@ export function LocationViewer({ location }: LocationViewerProps) {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    let active = true;
+    const timers: number[] = [];
+    let frame: number | undefined;
     import("leaflet").then((L) => {
-      if (!mapRef.current || mapInstanceRef.current) return;
+      if (!active || !mapRef.current || mapInstanceRef.current) return;
 
       const map = L.map(mapRef.current, {
         zoomControl: true,
@@ -52,10 +55,9 @@ export function LocationViewer({ location }: LocationViewerProps) {
 
       L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
 
-      requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
         map.invalidateSize();
-        setTimeout(() => map.invalidateSize(), 200);
-        setTimeout(() => map.invalidateSize(), 500);
+        for (const delay of [200, 500]) timers.push(window.setTimeout(() => map.invalidateSize(), delay));
       });
 
       const icon = L.divIcon({
@@ -69,12 +71,15 @@ export function LocationViewer({ location }: LocationViewerProps) {
     });
 
     return () => {
+      active = false;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      timers.forEach(t => window.clearTimeout(t));
       if (mapInstanceRef.current) {
         (mapInstanceRef.current as { remove: () => void }).remove();
         mapInstanceRef.current = null;
       }
     };
-  }, []);
+  }, [location.lat, location.lng]);
 
   const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${location.lat},${location.lng}`;
 

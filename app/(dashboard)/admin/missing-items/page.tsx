@@ -1,4 +1,5 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* المفقودات: ما لم يرجع من مواد الحفلات وقيمته. */
 import { useEffect, useState } from "react";
@@ -29,9 +30,8 @@ export default function AdminMissingItemsPage() {
   const [filterType, setFilterType] = useState("");
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
-  const [page, setPage] = useState(1);
 
-  useEffect(() => { setPage(1); }, [filterType, search, dateF]);
+  const [page, setPage] = useFilteredPage(filterType, search, dateF);
 
   useEffect(() => {
     async function load() {

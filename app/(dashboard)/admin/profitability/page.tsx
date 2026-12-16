@@ -1,9 +1,9 @@
 "use client";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* ربحية الحفلات: الصافي قبل الضريبة ناقص كل التكاليف — للمدير ومن يُمنح الصلاحية. */
 import { useEffect, useState } from "react";
 import { FeatureGate } from "@/components/ui/feature-gate";
-import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { getConcerts } from "@/lib/firestore/concerts";
 import { getCostOutgoing, getCostDamages } from "@/lib/firestore/costs";
@@ -57,6 +57,10 @@ function ProfitabilityPageInner() {
     profit:   isAdmin || feat("profitability", "pf_profit"),
     internal: isAdmin || feat("profitability", "pf_internal"),
   };
+  const needsCosts = fp.costs || fp.profit;
+  const showCancellationLoss = fp.costs && fp.revenue && fp.profit;
+  const hasDetail = fp.revenue || fp.costs || fp.profit || fp.internal;
+  const columns = 2 + (fp.revenue ? 3 : 0) + (fp.costs ? 4 : 0) + Number(fp.profit) + Number(hasDetail);
 
   const [concerts, setConcerts] = useState<Concert[]>([]);
   const [outgoing, setOutgoing] = useState<CostOutgoing[]>([]);
@@ -65,21 +69,23 @@ function ProfitabilityPageInner() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
-  const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<Row | null>(null);
 
-  useEffect(() => { setPage(1); }, [search, dateF]);
+  const [page, setPage] = useFilteredPage(search, dateF);
 
 
   useEffect(() => {
+    if (!pageAllowed) return;
+    let active = true;
     async function load() {
-      // ثلاث قراءات كاملة تُجمَّع في الذاكرة — بلا استعلامات متعددة ولا فهارس
+      // حساب الربح يحتاج إلى التكاليف حتى عندما لا يُسمح بعرض تفاصيلها.
       const [c, o, e, d] = await Promise.all([
         getConcerts(),
-        getCostOutgoing().catch(() => [] as CostOutgoing[]),
-        getAllExpenses().catch(() => [] as ConcertExpense[]),
-        getCostDamages().catch(() => [] as CostDamage[]),
+        needsCosts ? getCostOutgoing().catch(() => [] as CostOutgoing[]) : [],
+        needsCosts ? getAllExpenses().catch(() => [] as ConcertExpense[]) : [],
+        fp.costs ? getCostDamages().catch(() => [] as CostDamage[]) : [],
       ]);
+      if (!active) return;
       setConcerts(c);
       setOutgoing(o);
       setExpenses(e);
@@ -87,9 +93,10 @@ function ProfitabilityPageInner() {
       setLoading(false);
     }
     load();
-  }, []);
+    return () => { active = false; };
+  }, [pageAllowed, needsCosts, fp.costs]);
 
-  if (appUser && !pageAllowed) {
+  if (!pageAllowed) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
   }
 
@@ -195,51 +202,51 @@ function ProfitabilityPageInner() {
           ربحية الحفلات
         </h2>
         <p className="text-sm text-slate-500 mt-0.5">
-          {activeRows.length} حفلة — الربح محسوب على الإيراد <b>قبل الضريبة</b>
+          {activeRows.length} حفلة{fp.profit && <> — الربح محسوب على الإيراد <b>قبل الضريبة</b></>}
         </p>
       </div>
 
       {/* لماذا قبل الضريبة — يمنع سوء قراءة الأرقام */}
-      <div className="flex items-start gap-2.5 bg-[#EEF1F7] border border-[#D4DCE8] rounded-xl px-4 py-3 text-xs text-[#1C2D50] leading-relaxed">
+      {fp.profit && <div className="flex items-start gap-2.5 bg-[#EEF1F7] border border-[#D4DCE8] rounded-xl px-4 py-3 text-xs text-[#1C2D50] leading-relaxed">
         <Info size={15} className="shrink-0 mt-0.5" />
         <p>
           سعر الحفلة مخزّن شاملاً الضريبة، وتكاليف الخامات مخزّنة قبلها. لذلك يُستخرج
           صافي الإيراد قبل الضريبة أولاً ثم تُخصم منه التكاليف — وإلا ظهر ربح أعلى من
           الحقيقي بنحو 13٪ لأن الضريبة تُورَّد للدولة ولا تخصّك.
         </p>
-      </div>
+      </div>}
 
       <SearchBox value={search} onChange={setSearch} placeholder="ابحث باسم العميل أو الحفلة أو رقمها أو المكان..." />
       <DateFilterBar value={dateF} onChange={setDateF} matchedCount={activeRows.length} unitLabel="حفلة" />
 
       {/* الإجماليات */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      {(fp.revenue || fp.costs || fp.profit) && <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {[
-          { label: "السعر شامل الضريبة", value: tGross, cls: "text-slate-700" },
-          { label: "الضريبة", value: tVat, cls: "text-slate-500" },
-          { label: "صافي الإيراد قبل الضريبة", value: tNet, cls: "text-[#1C2D50]" },
-          { label: "إجمالي التكاليف", value: tCosts, cls: "text-red-600" },
-          { label: "الربح", value: tProfit, cls: tProfit >= 0 ? "text-emerald-700" : "text-red-700" },
-        ].map((s) => (
+          { visible: fp.revenue, label: "السعر شامل الضريبة", value: tGross, cls: "text-slate-700" },
+          { visible: fp.revenue, label: "الضريبة", value: tVat, cls: "text-slate-500" },
+          { visible: fp.revenue, label: "صافي الإيراد قبل الضريبة", value: tNet, cls: "text-[#1C2D50]" },
+          { visible: fp.costs, label: "إجمالي التكاليف", value: tCosts, cls: "text-red-600" },
+          { visible: fp.profit, label: "الربح", value: tProfit, cls: tProfit >= 0 ? "text-emerald-700" : "text-red-700" },
+        ].filter(s => s.visible).map((s) => (
           <Card key={s.label}>
             <p className="text-xs text-slate-500 mb-1">{s.label}</p>
             <p className={`text-xl font-bold tabular-nums-auto ${s.cls}`}>{money(s.value)}</p>
             <p className="text-xs text-slate-400">ريال</p>
           </Card>
         ))}
-      </div>
+      </div>}
 
       {/* بنود تُعرض ولا تُحتسب */}
-      {(tInternal > 0 || orphanRaw > 0 || tCancelledLoss > 0 || tDamage > 0) && (
+      {((fp.internal && tInternal > 0) || (fp.costs && (orphanRaw > 0 || tDamage > 0)) || (showCancellationLoss && tCancelledLoss > 0)) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {tInternal > 0 && (
+          {fp.internal && tInternal > 0 && (
             <Card className="border-slate-200">
               <p className="text-xs text-slate-500 mb-1">قيمة المواد الداخلية المستخدمة</p>
               <p className="text-lg font-bold text-slate-600 tabular-nums-auto">{money(tInternal)} ريال</p>
               <p className="text-[11px] text-slate-400 mt-0.5">أصول مملوكة ترجع بعد الحفلة — غير محتسبة في التكلفة</p>
             </Card>
           )}
-          {orphanRaw > 0 && (
+          {fp.costs && orphanRaw > 0 && (
             <Card className="border-orange-200 bg-orange-50">
               <p className="text-xs text-orange-700 mb-1 flex items-center gap-1">
                 <AlertTriangle size={12} /> خامات غير مرتبطة بحفلة
@@ -248,7 +255,7 @@ function ProfitabilityPageInner() {
               <p className="text-[11px] text-orange-600 mt-0.5">صُرفت باسم مكتوب يدوياً فلا تُحمَّل على أي حفلة</p>
             </Card>
           )}
-          {tDamage > 0 && (
+          {fp.costs && tDamage > 0 && (
             <Card className="border-red-200 bg-red-50">
               <p className="text-xs text-red-700 mb-1 flex items-center gap-1">
                 <AlertTriangle size={12} /> خسارة التالف
@@ -257,7 +264,7 @@ function ProfitabilityPageInner() {
               <p className="text-[11px] text-red-600 mt-0.5">{damages.length} قيد — خامات تلفت فلا تُحمَّل على حفلة</p>
             </Card>
           )}
-          {tCancelledLoss > 0 && (
+          {showCancellationLoss && tCancelledLoss > 0 && (
             <Card className="border-red-200 bg-red-50">
               <p className="text-xs text-red-700 mb-1 flex items-center gap-1">
                 <XCircle size={12} /> خسارة الحفلات الملغاة
@@ -276,23 +283,27 @@ function ProfitabilityPageInner() {
             <tr className="text-right text-xs text-slate-500 border-b border-slate-100">
               <th className="px-3 py-3 font-semibold">العميل</th>
               <th className="px-3 py-3 font-semibold">التاريخ</th>
-              <th className="px-3 py-3 font-semibold">الصافي قبل الضريبة</th>
-              <th className="px-3 py-3 font-semibold">المحصَّل</th>
-              <th className="px-3 py-3 font-semibold">المتبقي</th>
-              <th className="px-3 py-3 font-semibold">القاعة</th>
-              <th className="px-3 py-3 font-semibold">خامات</th>
-              <th className="px-3 py-3 font-semibold">مصروفات</th>
-              <th className="px-3 py-3 font-semibold">إجمالي التكاليف</th>
-              <th className="px-3 py-3 font-semibold">الربح</th>
-              <th className="px-3 py-3"></th>
+              {fp.revenue && <>
+                <th className="px-3 py-3 font-semibold">الصافي قبل الضريبة</th>
+                <th className="px-3 py-3 font-semibold">المحصَّل</th>
+                <th className="px-3 py-3 font-semibold">المتبقي</th>
+              </>}
+              {fp.costs && <>
+                <th className="px-3 py-3 font-semibold">القاعة</th>
+                <th className="px-3 py-3 font-semibold">خامات</th>
+                <th className="px-3 py-3 font-semibold">مصروفات</th>
+                <th className="px-3 py-3 font-semibold">إجمالي التكاليف</th>
+              </>}
+              {fp.profit && <th className="px-3 py-3 font-semibold">الربح</th>}
+              {hasDetail && <th className="px-3 py-3"></th>}
             </tr>
           </thead>
           <tbody>
             {paginated.length === 0 ? (
-              <tr><td colSpan={11} className="text-center text-slate-400 py-10">لا توجد حفلات مطابقة</td></tr>
+              <tr><td colSpan={columns} className="text-center text-slate-400 py-10">لا توجد حفلات مطابقة</td></tr>
             ) : paginated.map((r) => (
-              <tr key={r.concert.id} className="border-b border-slate-50 last:border-none hover:bg-slate-50 cursor-pointer"
-                onClick={() => setDetail(r)}>
+              <tr key={r.concert.id} className={`border-b border-slate-50 last:border-none ${hasDetail ? "hover:bg-slate-50 cursor-pointer" : ""}`}
+                onClick={hasDetail ? () => setDetail(r) : undefined}>
                 <td className="px-3 py-3">
                   <p className="font-semibold text-slate-800">{r.concert.clientName || r.concert.name}</p>
                   <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full ${statusColor(r.concert.status)}`}>
@@ -300,18 +311,22 @@ function ProfitabilityPageInner() {
                   </span>
                 </td>
                 <td className="px-3 py-3 text-slate-500 tabular-nums-auto">{formatDate(r.concert.date)}</td>
-                <td className="px-3 py-3 tabular-nums-auto font-semibold text-[#1C2D50]">{money(r.net)}</td>
-                <td className="px-3 py-3 tabular-nums-auto text-emerald-600">{money(r.collected)}</td>
-                <td className="px-3 py-3 tabular-nums-auto text-orange-600">{r.remaining > 0 ? money(r.remaining) : "—"}</td>
-                <td className="px-3 py-3 tabular-nums-auto text-slate-600">{r.hall > 0 ? money(r.hall) : "—"}</td>
-                <td className="px-3 py-3 tabular-nums-auto text-slate-600">{r.rawMaterials > 0 ? money(r.rawMaterials) : "—"}</td>
-                <td className="px-3 py-3 tabular-nums-auto text-slate-600">{r.expenses > 0 ? money(r.expenses) : "—"}</td>
-                <td className="px-3 py-3 tabular-nums-auto font-semibold text-red-600">{r.totalCosts > 0 ? money(r.totalCosts) : "—"}</td>
-                <td className={`px-3 py-3 tabular-nums-auto font-bold ${r.profit >= 0 ? "text-emerald-700" : "text-red-700"}`}>
+                {fp.revenue && <>
+                  <td className="px-3 py-3 tabular-nums-auto font-semibold text-[#1C2D50]">{money(r.net)}</td>
+                  <td className="px-3 py-3 tabular-nums-auto text-emerald-600">{money(r.collected)}</td>
+                  <td className="px-3 py-3 tabular-nums-auto text-orange-600">{r.remaining > 0 ? money(r.remaining) : "—"}</td>
+                </>}
+                {fp.costs && <>
+                  <td className="px-3 py-3 tabular-nums-auto text-slate-600">{r.hall > 0 ? money(r.hall) : "—"}</td>
+                  <td className="px-3 py-3 tabular-nums-auto text-slate-600">{r.rawMaterials > 0 ? money(r.rawMaterials) : "—"}</td>
+                  <td className="px-3 py-3 tabular-nums-auto text-slate-600">{r.expenses > 0 ? money(r.expenses) : "—"}</td>
+                  <td className="px-3 py-3 tabular-nums-auto font-semibold text-red-600">{r.totalCosts > 0 ? money(r.totalCosts) : "—"}</td>
+                </>}
+                {fp.profit && <td className={`px-3 py-3 tabular-nums-auto font-bold ${r.profit >= 0 ? "text-emerald-700" : "text-red-700"}`}>
                   {money(r.profit)}
                   <span className="block text-[10px] font-normal text-slate-400">{r.margin}%</span>
-                </td>
-                <td className="px-3 py-3"><ChevronLeft size={14} className="text-slate-300" /></td>
+                </td>}
+                {hasDetail && <td className="px-3 py-3"><ChevronLeft size={14} className="text-slate-300" /></td>}
               </tr>
             ))}
           </tbody>
@@ -327,18 +342,18 @@ function ProfitabilityPageInner() {
             <XCircle size={16} className="text-red-500" />
             حفلات ملغاة ({cancelledRows.length})
           </h3>
-          <p className="text-xs text-slate-500 mb-3">
+          {showCancellationLoss && <p className="text-xs text-slate-500 mb-3">
             تكاليفها صُرفت فعلاً ولا تظهر في القائمة المالية — الخسارة = التكاليف + المبلغ المسترد
-          </p>
+          </p>}
           <div className="overflow-x-auto">
             <table className="data-table w-full text-sm whitespace-nowrap">
               <thead>
                 <tr className="text-right text-xs text-slate-500 border-b border-slate-100">
                   <th className="px-3 py-2 font-semibold">العميل</th>
                   <th className="px-3 py-2 font-semibold">التاريخ</th>
-                  <th className="px-3 py-2 font-semibold">التكاليف</th>
-                  <th className="px-3 py-2 font-semibold">المسترد</th>
-                  <th className="px-3 py-2 font-semibold">الخسارة</th>
+                  {fp.costs && <th className="px-3 py-2 font-semibold">التكاليف</th>}
+                  {fp.revenue && <th className="px-3 py-2 font-semibold">المسترد</th>}
+                  {showCancellationLoss && <th className="px-3 py-2 font-semibold">الخسارة</th>}
                 </tr>
               </thead>
               <tbody>
@@ -346,9 +361,9 @@ function ProfitabilityPageInner() {
                   <tr key={r.concert.id} className="border-b border-slate-50 last:border-none">
                     <td className="px-3 py-2 font-medium text-slate-800">{r.concert.clientName || r.concert.name}</td>
                     <td className="px-3 py-2 text-slate-500 tabular-nums-auto">{formatDate(r.concert.date)}</td>
-                    <td className="px-3 py-2 tabular-nums-auto text-slate-600">{money(r.totalCosts)}</td>
-                    <td className="px-3 py-2 tabular-nums-auto text-slate-600">{money(r.refund)}</td>
-                    <td className="px-3 py-2 tabular-nums-auto font-bold text-red-700">{money(r.totalCosts + r.refund)}</td>
+                    {fp.costs && <td className="px-3 py-2 tabular-nums-auto text-slate-600">{money(r.totalCosts)}</td>}
+                    {fp.revenue && <td className="px-3 py-2 tabular-nums-auto text-slate-600">{money(r.refund)}</td>}
+                    {showCancellationLoss && <td className="px-3 py-2 tabular-nums-auto font-bold text-red-700">{money(r.totalCosts + r.refund)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -358,10 +373,10 @@ function ProfitabilityPageInner() {
       )}
 
       {/* تفصيل حفلة */}
-      <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? (detail.concert.clientName || detail.concert.name) : ""} size="lg">
+      <Modal open={hasDetail && !!detail} onClose={() => setDetail(null)} title={detail ? (detail.concert.clientName || detail.concert.name) : ""} size="lg">
         {detail && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            {fp.revenue && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               {[
                 ["السعر شامل الضريبة", detail.gross, "text-slate-700"],
                 [`الضريبة (${detail.vatRate}%)`, detail.vat, "text-slate-500"],
@@ -373,9 +388,9 @@ function ProfitabilityPageInner() {
                   <span className={`tabular-nums-auto ${cls as string}`}>{money(v as number)}</span>
                 </div>
               ))}
-            </div>
+            </div>}
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            {fp.costs && <div className="border border-slate-200 rounded-xl overflow-hidden">
               <div className="bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">التكاليف</div>
               {[
                 ["تكلفة القاعة", detail.hall],
@@ -392,14 +407,17 @@ function ProfitabilityPageInner() {
                 <span className="text-red-700">إجمالي التكاليف</span>
                 <span className="tabular-nums-auto text-red-700">{money(detail.totalCosts)}</span>
               </div>
-            </div>
+            </div>}
 
-            <div className={`flex justify-between px-4 py-3 rounded-xl font-bold ${detail.profit >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+            {fp.profit && <div className={`flex justify-between px-4 py-3 rounded-xl font-bold ${detail.profit >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
               <span>الربح ({detail.margin}%)</span>
               <span className="tabular-nums-auto">{money(detail.profit)} ريال</span>
-            </div>
+            </div>}
 
-            {detail.internalValue > 0 && (
+            {fp.internal && detail.internalValue === 0 && !(fp.revenue || fp.costs || fp.profit) && (
+              <p className="text-sm text-slate-500">لم تُسجّل قيمة مواد داخلية لهذه الحفلة.</p>
+            )}
+            {fp.internal && detail.internalValue > 0 && (
               <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                 استُخدمت مواد داخلية مملوكة بقيمة{" "}
                 <b className="tabular-nums-auto">{money(detail.internalValue)} ريال</b> — ترجع بعد الحفلة فلا تُحتسب ضمن التكلفة.

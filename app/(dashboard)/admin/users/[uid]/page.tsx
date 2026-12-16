@@ -42,6 +42,10 @@ const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 
 
 export default function StaffProfilePage() {
   const { uid } = useParams<{ uid: string }>();
+  return <StaffDetails key={uid} uid={uid} />;
+}
+
+function StaffDetails({ uid }: { uid: string }) {
   const router = useRouter();
   const { appUser, feat } = useAuth();
   const { settings } = useSystem();
@@ -68,29 +72,43 @@ export default function StaffProfilePage() {
   const [kindFilter, setKindFilter] = useState("");
   const [limit, setLimit] = useState(25);
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [uid]);
+  const [attempt, setAttempt] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [creator, setCreator] = useState<{ name: string; uid: string } | null>(null);
 
-  async function load() {
+  function reload() {
     setLoading(true);
-    const [users, roles, prof] = await Promise.all([
-      getAllUsers(),
-      getCustomRoles().catch(() => []),
-      getStaffProfile(uid),
-    ]);
-    setUser(users.find((u) => u.uid === uid) ?? null);
-    setCustomRoles(roles);
-    setProfile(prof);
-    const target = users.find((u) => u.uid === uid);
-    const by = target?.createdBy;
-    const found = by ? users.find((u) => u.uid === by) : undefined;
-    setCreator(found ? { name: found.name, uid: found.uid } : by ? { name: "النظام", uid: "" } : null);
-    setLoading(false);
-    /* آخر دخول يُطلب بعد العرض: تأخّره لا يؤخّر الصفحة */
-    getLastSignIn([uid]).then((m) => setSignIn(m[uid] ?? null));
+    setLoadError(false);
+    setAttempt(n => n + 1);
   }
 
-  /* من أضاف هذا الحساب. الحسابات الأولى أنشأها تهيئة النظام لا شخص */
-  const [creator, setCreator] = useState<{ name: string; uid: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getAllUsers(),
+      getCustomRoles().catch(() => []),
+      fs_.profile ? getStaffProfile(uid) : null,
+    ]).then(([users, roles, prof]) => {
+      if (!active) return;
+      const target = users.find((u) => u.uid === uid);
+      setUser(target ?? null);
+      setCustomRoles(roles);
+      setProfile(prof);
+      const by = target?.createdBy;
+      const found = by ? users.find((u) => u.uid === by) : undefined;
+      setCreator(found ? { name: found.name, uid: found.uid } : by ? { name: "النظام", uid: "" } : null);
+      setLoading(false);
+      /* آخر دخول يُطلب بعد العرض: تأخّره لا يؤخّر الصفحة */
+      if (target && fs_.signin) {
+        void getLastSignIn([uid]).then(m => { if (active) setSignIn(m[uid]); });
+      }
+    }).catch(() => {
+      if (!active) return;
+      setLoadError(true);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [uid, attempt, fs_.profile, fs_.signin]);
 
   const roleValueOf = (u: AppUser) =>
     u.role === "custom" && u.customRoleId ? `custom::${u.customRoleId}` : u.role;
@@ -181,7 +199,7 @@ export default function StaffProfilePage() {
       if (!res.ok) throw new Error((await res.json()).error ?? "حدث خطأ أثناء التحديث");
       showToast("تم تحديث بيانات الموظف");
       setShowEdit(false);
-      load();
+      reload();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "حدث خطأ أثناء التحديث", "error");
     } finally {
@@ -217,6 +235,15 @@ export default function StaffProfilePage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <Card className="flex flex-col items-center gap-3 py-12">
+        <p role="alert">تعذّر تحميل ملف الموظف.</p>
+        <Button onClick={reload}>إعادة المحاولة</Button>
+      </Card>
+    );
+  }
+
   if (!user) {
     return (
       <Card className="flex flex-col items-center py-12 text-slate-400 gap-3">
@@ -228,11 +255,11 @@ export default function StaffProfilePage() {
     );
   }
 
-  const concerts = [
-    ...profile!.asSupervisor.map((c) => ({ c, as: "مشرف" })),
-    ...profile!.asEmployee.filter((e) => !profile!.asSupervisor.some((s) => s.id === e.id))
+  const concerts = profile && fs_.profile ? [
+    ...profile.asSupervisor.map((c) => ({ c, as: "مشرف" })),
+    ...profile.asEmployee.filter((e) => !profile.asSupervisor.some((s) => s.id === e.id))
       .map((c) => ({ c, as: "موظف" })),
-  ].sort((a, b) => (b.c.date?.seconds ?? 0) - (a.c.date?.seconds ?? 0));
+  ].sort((a, b) => (b.c.date?.seconds ?? 0) - (a.c.date?.seconds ?? 0)) : [];
 
   return (
     <div className="space-y-5">
@@ -254,8 +281,8 @@ export default function StaffProfilePage() {
             <div className="min-w-0">
               <h2 className="text-xl font-bold text-slate-800 truncate">{user.name}</h2>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail size={13} className="text-slate-300" />
+                <span className="inline-flex max-w-full items-center gap-1.5 [overflow-wrap:anywhere]">
+                  <Mail size={13} className="shrink-0 text-slate-300" />
                   {user.email}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
@@ -314,7 +341,7 @@ export default function StaffProfilePage() {
         </div>
 
         {/* أرقامه */}
-        {stats && (
+        {fs_.profile && stats && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mt-5 pt-5 border-t border-slate-100">
             {[
               { k: "عملية في النظام", v: String(stats.ops) },
@@ -344,7 +371,7 @@ export default function StaffProfilePage() {
         </Card>
       )}
 
-      {profile!.blocked.length > 0 && (
+      {fs_.profile && profile && profile.blocked.length > 0 && (
         <Card className="bg-amber-50 border-amber-100">
           <p className="text-sm text-amber-800">
             صلاحيتك لا تسمح بقراءة: {profile!.blocked.join("، ")} — ما يظهر أدناه ناقص بقدرها.
@@ -395,6 +422,7 @@ export default function StaffProfilePage() {
         )}
       </Card>
 
+      {fs_.profile && profile && <>
       {/* ── حفلاته ── */}
       <Card>
         <div className="flex items-center gap-2 mb-4">
@@ -583,10 +611,12 @@ export default function StaffProfilePage() {
         )}
       </Card>
 
+      </>}
+
       {/* ── تعديل الموظف ── */}
       <Modal open={showEdit} onClose={() => setShowEdit(false)} title={`تعديل: ${user.name}`}>
         <form onSubmit={handleEdit} className="space-y-4">
-          <div className="bg-slate-50 rounded-xl px-3 py-2 text-sm text-slate-500">{user.email}</div>
+          <div className="bg-slate-50 rounded-xl px-3 py-2 text-sm text-slate-500 [overflow-wrap:anywhere]">{user.email}</div>
           <Input
             label="الاسم الكامل"
             value={form.name}

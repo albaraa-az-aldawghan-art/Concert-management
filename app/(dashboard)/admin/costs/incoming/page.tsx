@@ -1,4 +1,6 @@
 "use client";
+import { riyadhDateString } from "@/lib/event-date";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* الوارد: تسجيل المشتريات بأسعارها قبل الضريبة — منه يُبنى متوسط سعر التكلفة. */
 import { useEffect, useState } from "react";
@@ -17,21 +19,28 @@ import { SearchBox, DateFilterBar, Pagination, matchesDate, emptyDateFilter, Dat
 import { CostIncoming, CostItem } from "@/types";
 import { Plus, PackagePlus, Trash2 } from "lucide-react";
 import { toLatinDigits } from "@/lib/utils";
+import { latinFieldValue, numericFieldError } from "@/lib/latin-fields";
 
 const PAGE_SIZE = 10;
 type InvoiceLine = { item: CostItem; quantity: string; priceMode: "unit" | "total"; priceInput: string };
 
-function parseEnteredNumber(value: string): number {
-  const normalized = toLatinDigits(value.trim()).replace(/[٬،,]/g, "");
+function parseEnteredNumber(value: string): number | null {
+  const raw = toLatinDigits(value.trim());
+  // Preserve grouped amounts such as 1,200.50 and accept Arabic decimal keyboards.
+  const grouped = /^\d{1,3}(?:,\d{3})+(?:[٫.]\d+)?$|^\d{1,3}(?:٬\d{3})+(?:[٫.]\d+)?$/.test(raw);
+  const normalized = latinFieldValue(grouped ? raw.replace(/[٬,]/g, "") : raw);
+  if (!normalized || numericFieldError(normalized, 0, undefined, "any")) return null;
   return Number(normalized);
 }
 
 function lineValues(line: InvoiceLine) {
-  const quantity = parseEnteredNumber(line.quantity) || 0;
-  const enteredPrice = parseEnteredNumber(line.priceInput) || 0;
+  const quantity = parseEnteredNumber(line.quantity) ?? 0;
+  const price = parseEnteredNumber(line.priceInput);
+  const enteredPrice = price ?? 0;
   const total = line.priceMode === "total" ? enteredPrice : quantity * enteredPrice;
   const unitPrice = line.priceMode === "total" && quantity > 0 ? total / quantity : enteredPrice;
-  return { quantity, total, unitPrice };
+  const valid = quantity > 0 && price !== null && Number.isFinite(total) && Number.isFinite(unitPrice);
+  return { quantity, total, unitPrice, valid };
 }
 
 export default function CostsIncomingPage() {
@@ -55,7 +64,6 @@ export default function CostsIncomingPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
-  const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
 
   const [showAdd, setShowAdd] = useState(false);
@@ -68,7 +76,7 @@ export default function CostsIncomingPage() {
   const [newSupplier, setNewSupplier] = useState<string | null>(null);
   const [supplierSaving, setSupplierSaving] = useState(false);
 
-  useEffect(() => { setPage(1); }, [search, dateF]);
+  const [page, setPage] = useFilteredPage(search, dateF);
   useEffect(() => { if (pageAllowed && (canView || canRecord)) void load(); }, [pageAllowed, canView, canRecord]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
@@ -86,7 +94,7 @@ export default function CostsIncomingPage() {
   }
 
   function openAdd() {
-    setForm({ supplierName: "", invoiceNumber: "", invoiceDate: new Date().toISOString().slice(0, 10) });
+    setForm({ supplierName: "", invoiceNumber: "", invoiceDate: riyadhDateString(new Date()) });
     setLines([]);
     setSupplierSearch("");
     setNewSupplier(null);
@@ -135,7 +143,7 @@ export default function CostsIncomingPage() {
     if (newSupplier?.trim()) { showToast("احفظ المورد الجديد أو ألغِ إضافته قبل حفظ الفاتورة", "error"); return; }
     if (!form.supplierName.trim()) { showToast("أدخل اسم المورد", "error"); return; }
     if (lines.length === 0) { showToast("أضف مادة واحدة على الأقل", "error"); return; }
-    if (lines.some((line) => !(lineValues(line).quantity > 0) || lineValues(line).unitPrice < 0)) {
+    if (lines.some((line) => !lineValues(line).valid)) {
       showToast("تحقق من الكمية والسعر لكل مادة", "error"); return;
     }
     setSaving(true);
@@ -161,7 +169,7 @@ export default function CostsIncomingPage() {
   }
 
   async function handleDelete() {
-    if (!deleteTarget || !pageAllowed || !canDelete || saving) return;
+    if (!deleteTarget || !pageAllowed || !canView || !canDelete || saving) return;
     setSaving(true);
     try {
       await deleteCostIncoming(deleteTarget);
@@ -175,7 +183,7 @@ export default function CostsIncomingPage() {
     }
   }
 
-  if (appUser && !pageAllowed) {
+  if (appUser && (!pageAllowed || !(canView || canRecord))) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
   }
 
@@ -194,7 +202,7 @@ export default function CostsIncomingPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-800">فواتير الشراء والوارد</h2>
-          <p className="text-sm text-slate-500">{new Set(entries.map((entry) => entry.invoiceId ?? entry.id)).size} فاتورة مسجّلة</p>
+          {canView && <p className="text-sm text-slate-500">{new Set(entries.map((entry) => entry.invoiceId ?? entry.id)).size} فاتورة مسجّلة</p>}
         </div>
         {canRecord && (
           <Button onClick={openAdd}>
@@ -203,6 +211,7 @@ export default function CostsIncomingPage() {
         )}
       </div>
 
+      {canView && <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <SearchBox value={search} onChange={setSearch} placeholder="ابحث بالصنف أو المورد أو الباركود..." />
       </div>
@@ -266,9 +275,10 @@ export default function CostsIncomingPage() {
       )}
 
       <Pagination page={safePage} totalPages={totalPages} onChange={setPage} />
+      </>}
 
       {/* Add */}
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="فاتورة شراء جديدة" size="xl" className="sm:max-w-5xl">
+      <Modal open={canRecord && showAdd} onClose={() => setShowAdd(false)} title="فاتورة شراء جديدة" size="xl" className="sm:max-w-5xl">
         <div className="space-y-4">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -311,7 +321,7 @@ export default function CostsIncomingPage() {
       </Modal>
 
       <ConfirmModal
-        open={pageAllowed && canDelete && !!deleteTarget}
+        open={pageAllowed && canView && canDelete && !!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="حذف عملية الوارد"

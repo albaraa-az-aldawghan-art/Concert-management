@@ -14,7 +14,7 @@ import {
   getSystemSettings, updateSystemFeatures, updateSystemLabels,
   SystemFeatures, SystemLabels, FEATURE_META, DEFAULT_FEATURES, DEFAULT_LABELS,
 } from "@/lib/firestore/system";
-import { getVatRate, updateVatRate } from "@/lib/firestore/settings";
+import { updateVatRate } from "@/lib/firestore/settings";
 import { getCostSettings, updateCostSettings, getCostItems } from "@/lib/firestore/costs";
 import { getExpenseSettings, updateExpenseSettings } from "@/lib/firestore/expenses";
 import { getConcerts } from "@/lib/firestore/concerts";
@@ -22,6 +22,7 @@ import { getCostOutgoing } from "@/lib/firestore/costs";
 import { getWarehouseItems } from "@/lib/firestore/warehouse";
 import { getFoodCategories, getAllConcertFood } from "@/lib/firestore/food";
 import { normalizeStatus } from "@/lib/concert-status";
+import { riyadhDateString } from "@/lib/event-date";
 import { itemBalance } from "@/lib/recipes";
 import {
   CostSettings, CostDepartment, ExpenseSettings, Concert, CostItem, CostOutgoing,
@@ -139,22 +140,28 @@ export default function ControlCenterPage() {
   const canHealth = isAdmin || feat("settings", "health");
   const canIdle = isAdmin || feat("settings", "idle");
   const canVat = isAdmin || feat("settings", "vat");
+  const canCosts = isAdmin || feat("costs", "item_config");
+  const canExpenses = isAdmin || feat("concerts", "exp_add");
   const canOpen = isAdmin || feat("settings", "control");
   const allowedTabs = TABS.filter((t) =>
     t.key === "features" ? canFeatures
     : t.key === "labels" ? canLabels
     : t.key === "health" ? canHealth
-    : canVat || canIdle
+    : canVat || canIdle || canCosts || canExpenses
   );
-  const [tab, setTab] = useState<Tab>("settings");
+  const [selectedTab, setTab] = useState<Tab>("settings");
+  const tab = allowedTabs.find(t => t.key === selectedTab)?.key ?? allowedTabs[0]?.key;
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [checkedAt, setCheckedAt] = useState(0);
+  const [healthError, setHealthError] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
 
   const [vat, setVat] = useState("15");
   const [idle, setIdle] = useState("6");
   const [costSettings, setCostSettings] = useState<CostSettings>({ units: [], departments: [] });
   const [deptInput, setDeptInput] = useState("");
-  const [deptLinked, setDeptLinked] = useState(false);
   const [expenseTypes, setExpenseTypes] = useState<ExpenseSettings["types"]>([]);
   const [features, setFeatures] = useState<SystemFeatures>(DEFAULT_FEATURES);
   const [labels, setLabels] = useState<SystemLabels>(DEFAULT_LABELS);
@@ -167,36 +174,44 @@ export default function ControlCenterPage() {
   const [foodCats, setFoodCats] = useState<FoodCategory[]>([]);
   const [allFood, setAllFood] = useState<ConcertFood[]>([]);
 
-  useEffect(() => { if (canOpen) load(); }, [canOpen]);
-
-  async function load() {
-    setLoading(true);
-    const [sys, vatRate, cs, es, cons, items, out, wh, food, cFood] = await Promise.all([
+  useEffect(() => {
+    if (!canOpen) return;
+    let active = true;
+    Promise.all([
       getSystemSettings(),
-      getVatRate().catch(() => 15),
-      getCostSettings().catch(() => ({ units: [], departments: [] } as CostSettings)),
-      getExpenseSettings().catch(() => ({ types: [] } as ExpenseSettings)),
-      getConcerts().catch(() => [] as Concert[]),
-      getCostItems().catch(() => [] as CostItem[]),
-      getCostOutgoing().catch(() => [] as CostOutgoing[]),
-      getWarehouseItems().catch(() => [] as WarehouseItem[]),
-      getFoodCategories().catch(() => [] as FoodCategory[]),
-      getAllConcertFood().catch(() => [] as ConcertFood[]),
-    ]);
-    setFeatures(sys.features);
-    setLabels(sys.labels);
-    setVat(vatRate === 0 ? "" : String(vatRate));
-    setIdle(String(sys.idleMonths));
-    setCostSettings(cs);
-    setExpenseTypes(es.types ?? []);
-    setConcerts(cons);
-    setCostItems(items);
-    setOutgoing(out);
-    setWhItems(wh);
-    setFoodCats(food);
-    setAllFood(cFood);
-    setLoading(false);
-  }
+      canCosts ? getCostSettings() : null,
+      canExpenses ? getExpenseSettings() : null,
+      canHealth ? Promise.all([
+        getConcerts(), getCostItems(), getCostOutgoing(), getWarehouseItems(), getFoodCategories(), getAllConcertFood(),
+      ]).catch(() => null) : null,
+    ]).then(([sys, cs, es, health]) => {
+      if (!active) return;
+      setFeatures(sys.features);
+      setLabels(sys.labels);
+      setVat(String(sys.vatRate));
+      setIdle(String(sys.idleMonths));
+      if (cs) setCostSettings(cs);
+      if (es) setExpenseTypes(es.types ?? []);
+      setHealthError(canHealth && !health);
+      if (health) {
+        const [cons, items, out, wh, food, cFood] = health;
+        setConcerts(cons);
+        setCostItems(items);
+        setOutgoing(out);
+        setWhItems(wh);
+        setFoodCats(food);
+        setAllFood(cFood);
+        setCheckedAt(Date.now());
+      }
+      setLoadError(false);
+      setLoading(false);
+    }).catch(() => {
+      if (!active) return;
+      setLoadError(true);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [canOpen, canCosts, canExpenses, canHealth, attempt]);
 
   async function run(key: string, fn: () => Promise<void>, msg: string) {
     setSaving(key);
@@ -210,7 +225,7 @@ export default function ControlCenterPage() {
     }
   }
 
-  if (appUser && !canOpen) {
+  if (appUser && (!canOpen || !tab)) {
     return <p className="text-center text-slate-400 py-12">لا تملك صلاحية فتح مركز التحكم</p>;
   }
 
@@ -222,8 +237,17 @@ export default function ControlCenterPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <Card className="flex flex-col items-center gap-3 py-12">
+        <p role="alert">تعذّر تحميل إعدادات مركز التحكم.</p>
+        <Button onClick={() => { setLoading(true); setAttempt(n => n + 1); }}>إعادة المحاولة</Button>
+      </Card>
+    );
+  }
+
   /* ── فحوص الصحة ── */
-  const today = new Date().toISOString().slice(0, 10);
+  const today = riyadhDateString(new Date(checkedAt));
   const activeConcerts = concerts.filter((c) => normalizeStatus(c.status) !== "cancelled");
 
   const noPriceCost = costItems.filter((i) => (i.totalIn ?? 0) > 0 && !(i.totalInValue ?? 0));
@@ -244,11 +268,11 @@ export default function ControlCenterPage() {
   const dispensedConcertIds = new Set(outgoing.filter((o) => o.concertId).map((o) => o.concertId as string));
   const foodConcertIds = new Set(allFood.map((f) => f.concertId));
   const undispensed = activeConcerts.filter((c) => {
-    const past = (c.date?.seconds ?? 0) * 1000 < Date.now() - 86400000;
+    const past = !!c.date?.seconds && c.date.seconds * 1000 < checkedAt - 86400000;
     return past && foodConcertIds.has(c.id) && !dispensedConcertIds.has(c.id);
   });
 
-  const issues =
+  const issues = !canHealth || healthError ? 0 :
     noPriceCost.length + negativeBalance.length + lowStock.length + expired.length + noPriceExternal.length +
     orphanOutgoing.length + noSupervisor.length + noPrice.length + undispensed.length;
 
@@ -283,7 +307,7 @@ export default function ControlCenterPage() {
       {/* ═══ الإعدادات ═══ */}
       {tab === "settings" && (
         <div className="space-y-4">
-          <Card>
+          {canVat && <Card>
             <div className="flex items-center gap-2 mb-3">
               <Percent size={15} className="text-[#1C2D50]" />
               <p className="font-bold text-slate-800">نسبة الضريبة المضافة</p>
@@ -299,13 +323,14 @@ export default function ControlCenterPage() {
                   const r = parseFloat(vat);
                   if (isNaN(r) || r < 0 || r > 100) throw new Error("أدخل نسبة بين 0 و100");
                   await updateVatRate(r);
+                  await reloadSystem();
                 }, "حُفظت نسبة الضريبة")}>
                 <Save size={14} /> حفظ
               </Button>
             </div>
-          </Card>
+          </Card>}
 
-          <Card>
+          {canIdle && <Card>
             <div className="flex items-center gap-2 mb-3">
               <LogIn size={15} className="text-[#1C2D50]" />
               <p className="font-bold text-slate-800">حدّ الحساب الخامل</p>
@@ -320,15 +345,17 @@ export default function ControlCenterPage() {
                 onChange={(e) => setIdle(e.target.value)} className="flex-1" />
               <Button loading={saving === "idle"}
                 onClick={() => run("idle", async () => {
-                  const m = parseInt(idle, 10);
-                  if (isNaN(m) || m < 1 || m > 60) throw new Error("أدخل عدد شهور بين 1 و60");
+                  const m = Number(idle);
+                  if (!Number.isInteger(m) || m < 1 || m > 60) throw new Error("أدخل عدد شهور صحيحًا بين 1 و60");
                   await updateIdleMonths(m);
+                  await reloadSystem();
                 }, "حُفظ حدّ الخمول")}>
                 <Save size={14} /> حفظ
               </Button>
             </div>
-          </Card>
+          </Card>}
 
+          {canCosts && <>
           <Card>
             <p className="font-bold text-slate-800 mb-1">وحدات التكاليف</p>
             <p className="text-xs text-slate-500 mb-3">
@@ -388,7 +415,8 @@ export default function ControlCenterPage() {
             </div>
           </Card>
 
-          <Card>
+          </>}
+          {canExpenses && <Card>
             <p className="font-bold text-slate-800 mb-1">أنواع مصروفات الحفلة</p>
             <p className="text-xs text-slate-500 mb-3">
               تظهر في فواتير مصروفات الحفلات وسندات الصرف. يحدد التصنيف حساب التكلفة في الحفلات.
@@ -406,7 +434,7 @@ export default function ControlCenterPage() {
                 <Save size={14} /> حفظ الأنواع
               </Button>
             </div>
-          </Card>
+          </Card>}
 
           <Card>
             <p className="font-bold text-slate-800 mb-3">إعدادات لها صفحاتها الخاصة</p>
@@ -471,7 +499,12 @@ export default function ControlCenterPage() {
       )}
 
       {/* ═══ صحة النظام ═══ */}
-      {tab === "health" && (
+      {tab === "health" && healthError && (
+        <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+          تعذّرت قراءة بعض بيانات صحة النظام. تحقق من الاتصال وصلاحيات القراءة ثم حدّث الصفحة.
+        </p>
+      )}
+      {tab === "health" && !healthError && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[

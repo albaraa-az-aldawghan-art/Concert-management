@@ -1,4 +1,6 @@
 "use client";
+import { riyadhDateString } from "@/lib/event-date";
+import { useFilteredPage } from "@/lib/use-filtered-page";
 
 /* المنصرف: صرف الخامات على الأقسام والحفلات، وتسوية المرتجع والتالف. */
 import { useEffect, useState } from "react";
@@ -15,7 +17,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Modal, ConfirmModal } from "@/components/ui/modal";
 import { SearchBox, DateFilterBar, Pagination, matchesDate, emptyDateFilter, DateFilterState } from "@/components/ui/list-filters";
 import { formatDate } from "@/lib/utils";
-import { normalizeStatus, statusColor, statusLabel } from "@/lib/concert-status";
+import { normalizeStatus } from "@/lib/concert-status";
 import { CostOutgoing, CostSettings, Concert, Contract, OutgoingChannel, OUTGOING_CHANNELS, DispenseRequest } from "@/types";
 import { PackageMinus, Trash2, CheckCircle2, Music, AlertTriangle, Undo2 } from "lucide-react";
 
@@ -27,10 +29,9 @@ export default function CostsOutgoingPage() {
   const { appUser, can, feat } = useAuth();
   const { showToast } = useToast();
   const isAdmin = appUser?.role === "admin";
-  const pageAllowed = isAdmin || (appUser?.role === "custom" && can("costs"));
+  const hasCosts = isAdmin || can("costs");
   const canView = isAdmin || feat("costs", "out_view");
   const canSettle = isAdmin || feat("costs", "out_settle");
-  const canDelete = isAdmin || feat("costs", "out_delete");
   const canReassign = isAdmin || feat("costs", "out_reassign");
   const canSeeReq = isAdmin || feat("costs", "req_view") || feat("costs", "req_approve");
   const canApproveReq = isAdmin || feat("costs", "req_approve");
@@ -56,7 +57,6 @@ export default function CostsOutgoingPage() {
   const [assignConcert, setAssignConcert] = useState<Concert | null>(null);
   const [assignContract, setAssignContract] = useState<Contract | null>(null);
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
-  const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<CostOutgoing | null>(null);
@@ -68,15 +68,20 @@ export default function CostsOutgoingPage() {
   /* أقسام التعاقدات تطالب باختيار عقد كما تطالب أقسام الحفلات بحفلة */
   const [contracts, setContracts] = useState<Contract[]>([]);
 
-  useEffect(() => { setPage(1); }, [search, dateF, deptFilter, channelFilter]);
-  useEffect(() => { load(); }, []);
+  const [page, setPage] = useFilteredPage(search, dateF, deptFilter, channelFilter);
+  const pageAllowed = hasCosts && (canView || canSeeReq || feat("costs", "out_add"));
+  useEffect(() => {
+    if (pageAllowed && (canView || canSeeReq)) void load();
+  }, [pageAllowed, canView, canSeeReq, canApproveReq, canReassign]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
     setLoading(true);
     const [e, s, c, ct, reqs] = await Promise.all([
-      getCostOutgoing(), getCostSettings(), getConcerts(),
-      getContracts().catch(() => [] as Contract[]),
-      getPendingRequests().catch(() => [] as DispenseRequest[]),
+      canView ? getCostOutgoing() : [],
+      canView || canApproveReq ? getCostSettings() : { units: [], departments: [] },
+      canView && canReassign ? getConcerts() : [],
+      canView && canReassign ? getContracts().catch(() => [] as Contract[]) : [],
+      canSeeReq ? getPendingRequests().catch(() => [] as DispenseRequest[]) : [],
     ]);
     setRequests(reqs);
     setContracts(ct);
@@ -143,7 +148,7 @@ export default function CostsOutgoingPage() {
 
   function openSettle(e: CostOutgoing) {
     setSettleTarget(e);
-    setSettleForm({ returned: "", damaged: "", reason: "", date: new Date().toISOString().slice(0, 10) });
+    setSettleForm({ returned: "", damaged: "", reason: "", date: riyadhDateString(new Date()) });
   }
 
   async function handleSettle() {
@@ -186,7 +191,7 @@ export default function CostsOutgoingPage() {
     }
   }
 
-  if (appUser && !pageAllowed) {
+  if (!pageAllowed) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
   }
 
@@ -271,9 +276,9 @@ export default function CostsOutgoingPage() {
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-bold text-slate-800">المنصرف</h2>
-        <p className="text-sm text-slate-500">
+        {canView && <p className="text-sm text-slate-500">
           {entries.length} عملية منصرف مسجّلة — نظرة شاملة من كل الأقسام للمراجعة
-        </p>
+        </p>}
         <p className="text-xs text-slate-400 mt-0.5">
           تسجيل منصرف جديد يكون من داخل الحفلة أو العقد أو المطعم نفسه، لا من هنا.
         </p>
@@ -281,7 +286,7 @@ export default function CostsOutgoingPage() {
 
       {/* عمليات قديمة سُجّلت قبل أن تصير الوجهة إلزامية — تكلفة حقيقية
           خارج كل الحسابات، فتُعرض بحجمها ويُفتح إسنادها بضغطة */}
-      {unassigned.length > 0 && (
+      {canView && unassigned.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-orange-50 border border-orange-200 rounded-xl px-4 py-3">
           <div className="flex items-start gap-2.5">
             <AlertTriangle size={16} className="text-orange-600 shrink-0 mt-0.5" />
@@ -379,6 +384,7 @@ export default function CostsOutgoingPage() {
         </Card>
       )}
 
+      {canView && <>
       {/* ══ التقسيم المفصَّل ══ */}
       {!loading && filtered.length > 0 && (
         <Card className="space-y-4">
@@ -775,6 +781,7 @@ export default function CostsOutgoingPage() {
           </div>
         </div>
       </Modal>
+      </>}
     </div>
   );
 }

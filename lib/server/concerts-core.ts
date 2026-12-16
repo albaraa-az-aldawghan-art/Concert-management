@@ -230,9 +230,11 @@ export async function svcUpdateConcert(db: Firestore, id: string, d: Record<stri
 export async function svcDeleteConcert(db: Firestore, id: string) {
   const vouchers=await db.collection("expense_vouchers").where("targetKeys","array-contains",`concerts:${id}`).get();
   if(vouchers.docs.some(d=>d.data().state==="posted"))throw new ApiError("الحفلة مرتبطة بسند صرف معتمد؛ استخدم الإلغاء والتسوية لحفظ السجل المالي");
+  const payments=await db.collection("concert_payments").where("concertId","==",id).get();
+  if(payments.docs.some(d=>d.data().receiptVoucherId))throw new ApiError("الحفلة مرتبطة بسند قبض معتمد؛ ألغِ قيد السند قبل حذفها");
   // يُفرج عن كل ما تحجزه ثم تُحذف — وإلا بقي الحجز معلّقاً للأبد
   await svcReleaseConcertStock(db, id, true);
-  await db.runTransaction(async tx=>{const linked=await tx.get(db.collection("expense_vouchers").where("targetKeys","array-contains",`concerts:${id}`));if(linked.docs.some(d=>d.data().state==="posted"))throw new ApiError("الحفلة مرتبطة بسند صرف؛ لا يمكن حذفها");tx.delete(db.collection("concerts").doc(id));});
+  await db.runTransaction(async tx=>{const linked=await tx.get(db.collection("expense_vouchers").where("targetKeys","array-contains",`concerts:${id}`));if(linked.docs.some(d=>d.data().state==="posted"))throw new ApiError("الحفلة مرتبطة بسند صرف؛ لا يمكن حذفها");const receiptPayments=await tx.get(db.collection("concert_payments").where("concertId","==",id));if(receiptPayments.docs.some(d=>d.data().receiptVoucherId))throw new ApiError("الحفلة مرتبطة بسند قبض معتمد؛ لا يمكن حذفها");tx.delete(db.collection("concerts").doc(id));});
 }
 
 export async function svcCancelConcert(

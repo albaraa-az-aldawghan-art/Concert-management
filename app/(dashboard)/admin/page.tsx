@@ -1,6 +1,7 @@
 ﻿"use client";
 
 /* لوحة تحكم المدير: مؤشرات الحفلات والمال والموارد في نظرة واحدة. */
+import { riyadhDateString } from "@/lib/event-date";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
@@ -34,20 +35,29 @@ export default function AdminDashboard() {
   const [itemsCount, setItemsCount] = useState(0);
   const [missingCount, setMissingCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
     async function load() {
       const [users, items, c, missing] = await Promise.all([
         getAllUsers(), getWarehouseItems(), getConcerts(), getAllMissingItems(),
       ]);
+      if (!active) return;
       setUsersCount(users.length);
       setItemsCount(items.length);
       setConcerts(c);
       setMissingCount(missing.length);
-      setLoading(false);
+      setLoadFailed(false);
     }
-    load();
-  }, []);
+    load().catch(() => {
+      if (active) setLoadFailed(true);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [attempt]);
 
   // يُحسب بعد التوحيد فلا تسقط أي حفلة خارج الأعمدة كما كان يحدث سابقاً
   const planned   = concerts.filter((c) => normalizeStatus(c.status) === "planned").length;
@@ -67,7 +77,7 @@ export default function AdminDashboard() {
   const overdueAmount = overdueConcerts.reduce((s, c) => s + remainingAmount(c), 0);
 
   // لوحة التشغيل تعرض أقرب الحفلات زمنياً أولاً، ثم الحفلات الماضية من الأحدث.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = riyadhDateString(new Date());
   const recent = [...concerts]
     .sort((a, b) => {
       const ad = tsToDateStr(a.date);
@@ -81,6 +91,13 @@ export default function AdminDashboard() {
 
   if (loading) {
     return <LoadingState label="جارٍ تجهيز لوحة التحكم..." />;
+  }
+  if (loadFailed) {
+    return <div role="alert" className="space-y-4 rounded-2xl bg-white p-6 text-center shadow-sm">
+      <p>تعذر تحميل بيانات لوحة التحكم. تحقق من الاتصال ثم أعد المحاولة.</p>
+      <button type="button" className="rounded-xl bg-[#1C2D50] px-5 py-3 text-white"
+        onClick={() => { setLoading(true); setAttempt(n => n + 1); }}>إعادة المحاولة</button>
+    </div>;
   }
 
   return (

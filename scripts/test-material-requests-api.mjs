@@ -5,14 +5,14 @@ import { NextRequest } from 'next/server.js';
 import ExcelJS from 'exceljs';
 
 const records = new Map(); let sequence=0,transactions=0;
-const ref=path=>({path,id:path.split('/').at(-1),get:async()=>snap(path),create:async data=>records.set(path,data),update:async data=>records.set(path,{...records.get(path),...data})});
+const ref=path=>({path,id:path.split('/').at(-1),collection:name=>query(path+'/'+name),get:async()=>snap(path),create:async data=>records.set(path,data),update:async data=>records.set(path,{...records.get(path),...data})});
 const snap=path=>({id:path.split('/').at(-1),ref:ref(path),exists:records.has(path),data:()=>records.get(path)});
 function query(name,filters=[],orders=[],limit=Infinity,after=null){
   const field=f=>typeof f==='string'?f:'__name__';
   return{path:name,doc:(id=`auto_${++sequence}`)=>ref(`${name}/${id}`),select:()=>query(name,filters,orders,limit,after),
     where:(f,op,v)=>query(name,[...filters,[field(f),op,v]],orders,limit,after),orderBy:(f,dir='asc')=>query(name,filters,[...orders,[field(f),dir]],limit,after),limit:n=>query(name,filters,orders,n,after),startAfter:(...v)=>query(name,filters,orders,limit,v),
     get:async()=>{
-      let rows=[...records.keys()].filter(p=>p.startsWith(name+'/')&&p.split('/').length===2).map(snap);
+      let rows=[...records.keys()].filter(p=>p.startsWith(name+'/')&&p.split('/').length===name.split('/').length+1).map(snap);
       const value=(s,f)=>f==='__name__'?s.id:s.data()[f];
       rows=rows.filter(s=>filters.every(([f,op,v])=>op==='=='?value(s,f)===v:op==='in'?v.includes(value(s,f)):op==='array-contains'?value(s,f)?.includes(v):op==='>='?value(s,f)>=v:op==='<='?value(s,f)<=v:false));
       const compare=(a,b)=>{for(const[f,dir]of orders){const x=value(a,f),y=value(b,f);if(x!==y)return(x<y?-1:1)*(dir==='desc'?-1:1)}return 0};rows.sort(compare);
@@ -61,10 +61,17 @@ assert.equal((await call('POST',{action:'classify',barcode:'RICE',sections:['res
 assert.equal((await call('POST',{action:'create',input:{...input,section:'unknown',assignedTo:'worker'}})).status,400);
 assert.equal((await call('POST',{action:'create',input:{...input,section:'general',assignedTo:'worker'}})).status,200);
 assert.equal(records.get('cost_material_requests/req_1').assignedToName,'أحمد');
+assert.equal(records.get('users/worker/notifications/req_1').requestId,'req_1');
+assert.equal(records.get('users/worker/notifications/req_1').readAt,null);
 assert.equal((await call('POST',{action:'create',input:{...input,operationId:'cross_department',section:'contracts',assignedTo:'worker'}})).status,200);
 assert.equal((await call('PRINT',{id:'cross_department',section:'contracts'})).status,200);assert.equal(globalThis.printFixture.lines[0].barcode,'RICE');
-response=await call('PRINT',{id:'req_1',section:'restaurant'});assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'application/pdf');assert.equal(globalThis.printFixture.lines.length,1);assert.equal(globalThis.printFixture.assignee,'أحمد');
-assert.equal((await call('PRINT',{id:'req_1',section:'contracts'})).status,400);
+response=await call('PRINT',{id:'req_1'});assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'application/pdf');assert.equal(globalThis.printFixture.lines.length,1);assert.equal(globalThis.printFixture.assignee,'أحمد');
+records.set('cost_items/OIL',{kind:'raw',name:'زيت',unit:'لتر',purchaseUnit:'عبوة',purchaseToIssue:5,totalIn:0,totalOut:0});
+assert.equal((await call('POST',{action:'create',input:{...input,operationId:'mixed',lines:[
+  {...input.lines[0],section:'restaurant'},{barcode:'OIL',section:'concerts',quantity:2,enteredUnit:'purchase'}
+]}})).status,200);
+assert.equal((await call('PRINT',{id:'mixed'})).status,200);
+assert.deepEqual(globalThis.printFixture.lines.map(l=>[l.barcode,l.section,l.requested]),[['RICE','restaurant',10],['OIL','concerts',10]]);
 assert.equal((await call('PRINT',{id:'req_1',section:'general'},'','')).status,401);
 records.set('custom_roles/fixture',{permissions:{costs:['mat_view']}});assert.equal((await call('PRINT',{id:'req_1',section:'general'})).status,403);
 records.set('custom_roles/fixture',{permissions:{costs:['mat_view','mat_print','mat_assign']}});

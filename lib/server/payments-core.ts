@@ -1,5 +1,6 @@
 import { Timestamp, Firestore } from "firebase-admin/firestore";
 import { ApiError } from "@/lib/server/guard";
+import { expenseHalalas, exportExpenseDate } from "./expenses-export";
 import { syncDispenseRequest } from "@/lib/server/dispense-requests-core";
 
 /* دفعات الحفلات على الخادم: المدفوع مشتقّ من مجموع الدفعات لا من رقم
@@ -18,53 +19,41 @@ interface PaymentInput {
   createdBy: string;
 }
 
-async function recalcDeposit(db: Firestore, concertId: string, alsoConfirm: boolean) {
-  const [pays, concert] = await Promise.all([
-    db.collection("concert_payments").where("concertId", "==", concertId).get(),
-    db.collection("concerts").doc(concertId).get(),
-  ]);
-  const total = pays.docs.reduce((s, d) => s + ((d.data().amount as number) ?? 0), 0);
-  const update: Record<string, unknown> = { deposit: total };
-  /* أول دفعة تؤكّد الحفلة، والتأكيد هو ما يُنشئ طلب الصرف */
-  const nowConfirmed = alsoConfirm && concert.data()?.status === "planned";
-  if (nowConfirmed) update.status = "confirmed";
-  await db.collection("concerts").doc(concertId).update(update);
-
-  /* التأكيد هو ما يُنشئ طلب الصرف ويُخبر المطبخ والموارد. كان هذا
-     السطر ناقصاً فلم يقع الطلب إلا إذا عُدِّلت أصناف الأكل بعد التأكيد. */
-  if (nowConfirmed) await syncDispenseRequest(db, concertId, "system");
-}
-
 export async function svcAddPayment(db: Firestore, d: PaymentInput, opts: { confirmConcert: boolean }) {
-  const concert = await db.collection("concerts").doc(d.concertId).get();
-  if (!concert.exists) throw new ApiError("الحفلة غير موجودة", 404);
-  if (concert.data()?.status === "cancelled") throw new ApiError("الحفلة ملغاة — لا تُسجَّل عليها دفعات");
-
-  /* المحصَّل لا يتجاوز السعر: خطأ رقم واحد يقلب المتبقي إلى سالب ضخم
-     ويشوّه القائمة المالية كلها. إن كان السعر تغيّر فليُحدَّث أولاً. */
-  const price = (concert.data()?.price as number) ?? 0;
-  if (price > 0) {
-    const paid = (await db.collection("concert_payments").where("concertId", "==", d.concertId).get())
-      .docs.reduce((s, x) => s + ((x.data().amount as number) ?? 0), 0);
-    const remaining = Math.round((price - paid) * 100) / 100;
-    if (d.amount > remaining + 0.01) {
-      throw new ApiError(
-        `المبلغ أكبر من المتبقي على الحفلة (${remaining} ريال). عدّل سعر الحفلة أولاً إن تغيّر.`
-      );
-    }
-  }
-
+  const amount = expenseHalalas(d.amount, "قيمة الدفعة");
+  if (amount <= 0) throw new ApiError("قيمة الدفعة يجب أن تكون أكبر من صفر");
+  exportExpenseDate(d.date, "تاريخ الدفعة");
   const ref = db.collection("concert_payments").doc();
-  await ref.set({ ...d, createdAt: Timestamp.now() });
-  await recalcDeposit(db, d.concertId, opts.confirmConcert);
+  const concertRef = db.collection("concerts").doc(d.concertId);
+  const confirmed = await db.runTransaction(async tx => {
+    const concert = await tx.get(concertRef);
+    if (!concert.exists) throw new ApiError("الحفلة غير موجودة", 404);
+    if (concert.data()?.status === "cancelled") throw new ApiError("الحفلة ملغاة — لا تُسجَّل عليها دفعات");
+    const payments = await tx.get(db.collection("concert_payments").where("concertId", "==", d.concertId));
+    const paid = payments.docs.reduce((sum, p) => sum + Math.round((p.data().amount ?? 0) * 100), 0);
+    const price = Math.round((concert.data()?.price ?? 0) * 100);
+    if (price > 0 && amount > price - paid) {
+      throw new ApiError(`المبلغ أكبر من المتبقي على الحفلة (${(price - paid) / 100} ريال). عدّل سعر الحفلة أولاً إن تغيّر.`);
+    }
+    const confirm = opts.confirmConcert && concert.data()?.status === "planned";
+    tx.set(ref, { ...d, amount: amount / 100, createdAt: Timestamp.now() });
+    tx.update(concertRef, { deposit: (paid + amount) / 100, ...(confirm ? { status: "confirmed" } : {}) });
+    return confirm;
+  });
+  if (confirmed) await syncDispenseRequest(db, d.concertId, "system");
   return { id: ref.id };
 }
 
 export async function svcDeletePayment(db: Firestore, paymentId: string) {
   const ref = db.collection("concert_payments").doc(paymentId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new ApiError("الدفعة غير موجودة", 404);
-  const concertId = snap.data()!.concertId as string;
-  await ref.delete();
-  await recalcDeposit(db, concertId, false);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ApiError("الدفعة غير موجودة", 404);
+    if (snap.data()?.receiptVoucherId) throw new ApiError("الدفعة مرتبطة بسند قبض. ألغِ قيد السند أولًا قبل حذف الدفعة.", 409);
+    const concertId = snap.data()!.concertId as string;
+    const payments = await tx.get(db.collection("concert_payments").where("concertId", "==", concertId));
+    const paid = payments.docs.reduce((sum, p) => sum + (p.id === paymentId ? 0 : Math.round((p.data().amount ?? 0) * 100)), 0);
+    tx.delete(ref);
+    tx.update(db.collection("concerts").doc(concertId), { deposit: paid / 100 });
+  });
 }

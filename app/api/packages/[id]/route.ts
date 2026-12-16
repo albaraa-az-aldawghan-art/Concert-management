@@ -1,21 +1,16 @@
 /* تعديل بكج أو حذفه. */
 
 import { NextRequest } from "next/server";
-import { requireCaller, handle, str, optStr, num, ApiError } from "@/lib/server/guard";
+import { requireCaller, handle, str, optStr, num, require_ } from "@/lib/server/guard";
 import { svcUpdatePackage, svcDeletePackage } from "@/lib/server/sales-core";
 
 export const dynamic = "force-dynamic";
-
-function assertCanManage(caller: { isAdmin: boolean; feat: (p: never, f: string) => boolean }) {
-  const allowed = caller.isAdmin || caller.feat("concerts" as never, "packages");
-  if (!allowed) throw new ApiError("لا تملك صلاحية إدارة البكجات", 403);
-}
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const body = await req.json();
     const caller = await requireCaller(req, body);
-    assertCanManage(caller);
+    require_(caller, "packages", "edit", "تعديل بكج");
     const { id } = await params;
     const items = Array.isArray(body.items) ? body.items : [];
     const materials = Array.isArray(body.materials) ? body.materials : [];
@@ -38,7 +33,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const caller = await requireCaller(req);
-    assertCanManage(caller);
+    require_(caller, "packages", "delete", "حذف بكج");
     const { id } = await params;
     await svcDeletePackage(caller.db, id);
   });

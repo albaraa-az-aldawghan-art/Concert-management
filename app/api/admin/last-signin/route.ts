@@ -2,7 +2,7 @@
 
 import { NextRequest } from "next/server";
 import { getAdminAuth } from "@/lib/firebase-admin";
-import { ApiError, handle, requireCaller, requirePage } from "@/lib/server/guard";
+import { ApiError, handle, requireCaller, requirePage, require_ } from "@/lib/server/guard";
 
 /* آخر تسجيل دخول محفوظ في Firebase Auth لا في Firestore، والمتصفح لا يصل
    إليه — فيُقرأ هنا بـ Admin SDK. وهو المقياس الصحيح للخمول: الأدوار
@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const caller = await requireCaller(req, body);
     requirePage(caller, "users", "عرض الموظفين");
+    require_(caller, "users", "sf_signin", "عرض آخر تسجيل دخول");
 
     const uids = body.uids;
     if (!Array.isArray(uids)) throw new ApiError("قائمة المعرّفات مطلوبة");

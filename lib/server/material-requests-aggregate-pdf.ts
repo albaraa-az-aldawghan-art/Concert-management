@@ -11,15 +11,15 @@ export async function renderMaterialRequestsAggregatePdf(requests: MaterialReque
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 734, height: 1062 });
+    await page.emulateMediaType("print");
     await page.setContent(html, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => {
-      for (const sheet of document.querySelectorAll<HTMLElement>(".sheet")) {
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const height = sheet.getBoundingClientRect().height;
-          if (height <= 1000) break;
-          sheet.style.zoom = String(Number(sheet.style.zoom || 1) * Math.max(0.4, 980 / height));
-        }
+      const sheets = Array.from(document.querySelectorAll<HTMLElement>(".sheet"));
+      for (let step = 1; step <= 12; step++) {
+        const overflow = sheets.filter(sheet => sheet.getBoundingClientRect().height > 1030);
+        if (!overflow.length) return;
+        for (const sheet of overflow) sheet.style.zoom = String(1 - step * 0.05);
       }
     });
     return await page.pdf({ format: "A4", landscape: false, printBackground: true,

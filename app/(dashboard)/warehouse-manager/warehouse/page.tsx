@@ -2,7 +2,7 @@
 
 /* مخزون الموارد كما يراه مسؤولها. */
 import { useEffect, useState } from "react";
-import { getWarehouseItems, addWarehouseItem, updateWarehouseItem, deleteWarehouseItem } from "@/lib/firestore/warehouse";
+import { previewAvailableCount, getWarehouseItems, addWarehouseItem, updateWarehouseItem, deleteWarehouseItem } from "@/lib/firestore/warehouse";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ export default function WarehouseManagerWarehousePage() {
   const { showToast } = useToast();
   const [items, setItems] = useState<WarehouseItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [editTarget, setEditTarget] = useState<WarehouseItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WarehouseItem | null>(null);
@@ -26,17 +27,26 @@ export default function WarehouseManagerWarehousePage() {
   const [form, setForm] = useState({
     name: "",
     totalCount: "",
-    availableCount: "",
     type: "internal" as "internal" | "external",
   });
 
-  useEffect(() => { loadItems(); }, []);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    getWarehouseItems().then((data) => {
+      if (active) setItems(data);
+    }).catch(() => {
+      if (active) setLoadError(true);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [refresh]);
 
-  async function loadItems() {
+  function loadItems() {
     setLoading(true);
-    const data = await getWarehouseItems();
-    setItems(data);
-    setLoading(false);
+    setLoadError(false);
+    setRefresh((version) => version + 1);
   }
 
   function openEdit(item: WarehouseItem) {
@@ -44,7 +54,6 @@ export default function WarehouseManagerWarehousePage() {
     setForm({
       name: item.name,
       totalCount: item.totalCount === 0 ? "" : String(item.totalCount),
-      availableCount: item.availableCount === 0 ? "" : String(item.availableCount),
       type: item.type,
     });
   }
@@ -52,26 +61,25 @@ export default function WarehouseManagerWarehousePage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const total = parseInt(form.totalCount);
-    const available = parseInt(form.availableCount);
-    if (available > total) {
-      showToast("الكمية المتوفرة لا تتجاوز الإجمالي", "error");
+    const total = Number(form.totalCount);
+    if (!Number.isSafeInteger(total) || total < 1) {
+      showToast("أدخل عددًا صحيحًا موجبًا للإجمالي", "error");
       setSaving(false);
       return;
     }
     try {
       if (editTarget) {
-        await updateWarehouseItem(editTarget.id, { name: form.name, totalCount: total, availableCount: available, type: form.type });
+        await updateWarehouseItem(editTarget.id, { name: form.name, totalCount: total, type: form.type });
         showToast("تم تحديث المادة بنجاح");
         setEditTarget(null);
       } else {
-        await addWarehouseItem({ name: form.name, totalCount: total, availableCount: available, type: form.type });
+        await addWarehouseItem({ name: form.name, totalCount: total, type: form.type });
         showToast("تم إضافة المادة بنجاح");
         setShowAdd(false);
       }
-      setForm({ name: "", totalCount: "", availableCount: "", type: "internal" });
+      setForm({ name: "", totalCount: "", type: "internal" });
       loadItems();
-    } catch { showToast("حدث خطأ", "error"); } finally { setSaving(false); }
+    } catch (error) { showToast(error instanceof Error ? error.message : "تعذّر حفظ المادة", "error"); } finally { setSaving(false); }
   }
 
   async function handleDelete() {
@@ -94,7 +102,7 @@ export default function WarehouseManagerWarehousePage() {
           <h2 className="text-xl font-bold text-slate-800">إدارة الموارد</h2>
           <p className="text-sm text-slate-500">{items.length} غرض</p>
         </div>
-        <Button onClick={() => { setForm({ name: "", totalCount: "", availableCount: "", type: "internal" }); setShowAdd(true); }}>
+        <Button onClick={() => { setForm({ name: "", totalCount: "", type: "internal" }); setShowAdd(true); }}>
           <Plus size={16} /> إضافة مادة
         </Button>
       </div>
@@ -109,6 +117,11 @@ export default function WarehouseManagerWarehousePage() {
 
       {loading ? (
         <div className="flex justify-center py-12"><div className="w-8 h-8 rounded-full border-4 border-[#1C2D50] border-t-transparent animate-spin" /></div>
+      ) : loadError ? (
+        <Card className="space-y-3 p-6 text-center">
+          <p role="alert">تعذّر تحميل الموارد</p>
+          <Button variant="outline" onClick={loadItems}>إعادة المحاولة</Button>
+        </Card>
       ) : filtered.length === 0 ? (
         <Card className="flex flex-col items-center py-12 text-slate-400">
           <Package size={40} className="mb-3 opacity-40" /><p>لا توجد مواد</p>
@@ -135,15 +148,15 @@ export default function WarehouseManagerWarehousePage() {
                   </div>
                 </div>
                 <div className="flex gap-1">
-                  <button onClick={() => openEdit(item)} className="p-1.5 text-slate-400 hover:text-[#1C2D50] hover:bg-[#EEF1F7] rounded-lg transition-colors"><Pencil size={15} /></button>
-                  <button onClick={() => setDeleteTarget(item)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={15} /></button>
+                  <button aria-label={`تعديل ${item.name}`} onClick={() => openEdit(item)} className="p-1.5 text-slate-400 hover:text-[#1C2D50] hover:bg-[#EEF1F7] rounded-lg transition-colors"><Pencil size={15} /></button>
+                  <button aria-label={`حذف ${item.name}`} onClick={() => setDeleteTarget(item)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={15} /></button>
                 </div>
               </div>
               <div className="space-y-2">
                 {[
                   { label: "الإجمالي", value: item.totalCount, color: "" },
                   { label: "المتوفر", value: item.availableCount, color: item.availableCount === 0 ? "text-red-600" : "text-green-600" },
-                  { label: "المستخدم", value: item.totalCount - item.availableCount, color: "text-orange-600" },
+                  { label: "المستخدم", value: Number.isFinite(item.totalCount) && Number.isFinite(item.availableCount) ? item.totalCount - item.availableCount : "—", color: "text-orange-600" },
                 ].map(({ label, value, color }) => (
                   <div key={label} className="flex justify-between text-sm">
                     <span className="text-slate-500">{label}</span>
@@ -151,7 +164,7 @@ export default function WarehouseManagerWarehousePage() {
                   </div>
                 ))}
                 <div className="bg-slate-100 rounded-full h-1.5 mt-2">
-                  <div className="h-1.5 rounded-full bg-[#EEF1F7]0 transition-all" style={{ width: `${(item.availableCount / item.totalCount) * 100}%` }} />
+                  <div className="h-1.5 rounded-full bg-emerald-500 transition-all" style={{ width: `${item.totalCount > 0 && Number.isFinite(item.availableCount) ? Math.min(100, Math.max(0, item.availableCount / item.totalCount * 100)) : 0}%` }} />
                 </div>
               </div>
             </Card>
@@ -159,12 +172,12 @@ export default function WarehouseManagerWarehousePage() {
         </div>
       )}
 
-      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="إضافة مادة جديد">
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="إضافة مادة جديدة">
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input label="اسم المادة" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required placeholder="مثال: كرسي، طاولة..." />
           <div className="grid grid-cols-2 gap-3">
             <Input label="الإجمالي" type="number" min={1} value={form.totalCount} onChange={(e) => setForm({ ...form, totalCount: e.target.value })} required />
-            <Input label="المتوفر" type="number" min={0} value={form.availableCount} onChange={(e) => setForm({ ...form, availableCount: e.target.value })} required />
+            <Input label="المتوفر المتوقع" readOnly value={previewAvailableCount(form.totalCount, editTarget)} helperText="يُحسب بعد خصم المحجوز عند الحفظ" />
           </div>
           <Select label="النوع" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "internal" | "external" })}>
             <option value="internal">داخلي (من الموارد)</option>
@@ -181,7 +194,7 @@ export default function WarehouseManagerWarehousePage() {
           <Input label="اسم المادة" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required placeholder="مثال: كرسي، طاولة..." />
           <div className="grid grid-cols-2 gap-3">
             <Input label="الإجمالي" type="number" min={1} value={form.totalCount} onChange={(e) => setForm({ ...form, totalCount: e.target.value })} required />
-            <Input label="المتوفر" type="number" min={0} value={form.availableCount} onChange={(e) => setForm({ ...form, availableCount: e.target.value })} required />
+            <Input label="المتوفر المتوقع" readOnly value={previewAvailableCount(form.totalCount, editTarget)} helperText="يُحسب بعد خصم المحجوز عند الحفظ" />
           </div>
           <Select label="النوع" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "internal" | "external" })}>
             <option value="internal">داخلي (من الموارد)</option>

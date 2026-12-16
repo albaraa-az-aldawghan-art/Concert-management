@@ -2,7 +2,7 @@
 
 /* خريطة اختيار موقع الحفلة وعنوانه. */
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { MapPin, Pencil, Search, Loader2, LocateFixed, ExternalLink } from "lucide-react";
 
 interface Location {
@@ -60,8 +60,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  // Suppress the autocomplete that would fire when we set the query programmatically
-  const skipNextSearchRef = useRef(false);
+  const selectionRef = useRef(0);
 
   function makeIcon(L: LeafletModule) {
     return L.divIcon({ html: BLUE_PIN, iconSize: [36, 48], iconAnchor: [18, 48], className: "" });
@@ -78,6 +77,12 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
     return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   }
 
+  async function resolvePin(lat: number, lng: number) {
+    const selection = ++selectionRef.current;
+    const address = await reverseGeocode(lat, lng);
+    if (selection === selectionRef.current) onChange({ lat, lng, address });
+  }
+
   // Place (or move) the selection pin. The pin is draggable like Google Maps —
   // dragging re-resolves the address automatically.
   function placeMarker(lat: number, lng: number) {
@@ -88,10 +93,9 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
       markerRef.current.setLatLng([lat, lng]);
     } else {
       const m = L.marker([lat, lng], { icon: makeIcon(L), draggable: true }).addTo(map);
-      m.on("dragend", async () => {
+      m.on("dragend", () => {
         const p = m.getLatLng();
-        const address = await reverseGeocode(p.lat, p.lng);
-        onChange({ lat: p.lat, lng: p.lng, address });
+        void resolvePin(p.lat, p.lng);
       });
       markerRef.current = m;
     }
@@ -131,30 +135,28 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
       return;
     }
     setLocating(true);
+    const selection = selectionRef.current;
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
+      (pos) => {
+        setLocating(false);
+        if (selection !== selectionRef.current) return;
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         showGeoDot(lat, lng, accuracy);
         mapInstanceRef.current?.setView([lat, lng], 16);
         if (selectAsLocation) {
           placeMarker(lat, lng);
-          const address = await reverseGeocode(lat, lng);
-          onChange({ lat, lng, address });
+          void resolvePin(lat, lng);
         }
-        setLocating(false);
       },
       () => {
         setLocating(false);
-        if (selectAsLocation) alert("تعذر تحديد موقعك — تأكد من السماح للمتصفح بالوصول إلى الموقع");
+        if (selectAsLocation && selection === selectionRef.current) alert("تعذر تحديد موقعك — تأكد من السماح للمتصفح بالوصول إلى الموقع");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   }
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    import("leaflet").then((L) => {
+  const initializeMap = useEffectEvent((L: LeafletModule) => {
       if (!mapRef.current || mapInstanceRef.current) return;
       LRef.current = L;
 
@@ -176,9 +178,10 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
       L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
 
       requestAnimationFrame(() => {
+        if (mapInstanceRef.current !== map) return;
         map.invalidateSize();
-        setTimeout(() => map.invalidateSize(), 200);
-        setTimeout(() => map.invalidateSize(), 500);
+        setTimeout(() => { if (mapInstanceRef.current === map) map.invalidateSize(); }, 200);
+        setTimeout(() => { if (mapInstanceRef.current === map) map.invalidateSize(); }, 500);
       });
 
       if (value) {
@@ -188,15 +191,19 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         locateMe(false);
       }
 
-      map.on("click", async (e: { latlng: { lat: number; lng: number } }) => {
+      map.on("click", (e: { latlng: { lat: number; lng: number } }) => {
         const { lat, lng } = e.latlng;
         placeMarker(lat, lng); // instant visual feedback
-        const address = await reverseGeocode(lat, lng);
-        onChange({ lat, lng, address });
+        void resolvePin(lat, lng);
       });
-    });
+  });
 
+  useEffect(() => {
+    let active = true;
+    import("leaflet").then(L => { if (active) initializeMap(L); });
     return () => {
+      active = false;
+      selectionRef.current = -1;
       abortRef.current?.abort();
       if (debounceRef.current) clearTimeout(debounceRef.current);
       if (mapInstanceRef.current) {
@@ -207,31 +214,26 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         geoCircleRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Live autocomplete (debounced 350ms, Google-Maps-style) ──
-  useEffect(() => {
-    if (skipNextSearchRef.current) {
-      skipNextSearchRef.current = false;
-      return;
-    }
-    const q = query.trim();
-    if (q.length < 2) {
-      setResults([]);
-      setOpen(false);
-      return;
-    }
+  function cancelSearch() {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => runSearch(q), 350);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+    abortRef.current?.abort();
+    setSearching(false);
+    setOpen(false);
+  }
+
+  function changeQuery(next: string) {
+    cancelSearch();
+    setQuery(next);
+    setResults([]);
+    setHighlight(-1);
+    const q = next.trim();
+    if (q.length >= 2) debounceRef.current = setTimeout(() => runSearch(q), 350);
+  }
 
   async function runSearch(q: string) {
-    abortRef.current?.abort();
+    cancelSearch();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setSearching(true);
@@ -240,7 +242,10 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}` +
         `&format=json&limit=6&accept-language=ar&countrycodes=sa&viewbox=${AHSA_VIEWBOX}`;
       const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error("Search failed");
       const data: SearchResult[] = await res.json();
+      if (ctrl.signal.aborted) return;
+      if (!Array.isArray(data)) throw new Error("Invalid search results");
       setResults(data);
       setHighlight(data.length ? 0 : -1);
       setOpen(true);
@@ -257,8 +262,8 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
   function selectResult(result: SearchResult) {
     const lat = parseFloat(result.lat);
     const lng = parseFloat(result.lon);
-    setOpen(false);
-    skipNextSearchRef.current = true;
+    cancelSearch();
+    selectionRef.current++;
     setQuery(result.display_name.split(",")[0]);
 
     const map = mapInstanceRef.current;
@@ -285,11 +290,13 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         runSearch(query.trim());
       }
     } else if (e.key === "Escape") {
-      setOpen(false);
+      cancelSearch();
     }
   }
 
   function handleClear() {
+    changeQuery("");
+    selectionRef.current++;
     if (markerRef.current) {
       markerRef.current.remove();
       markerRef.current = null;
@@ -308,7 +315,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             onFocus={() => { if (results.length > 0) setOpen(true); }}
             onBlur={() => setTimeout(() => setOpen(false), 180)}
@@ -321,7 +328,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         </div>
 
         {open && (
-          <div className="absolute top-full mt-1.5 w-full bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
+          <div className="absolute top-full mt-1.5 w-full max-h-[45dvh] bg-white border border-slate-200 rounded-xl shadow-xl overflow-y-auto">
             {results.length === 0 ? (
               <div className="px-4 py-3 text-sm text-slate-400">لا توجد نتائج — جرّب اسماً أدق أو أضف اسم المدينة</div>
             ) : (
@@ -377,8 +384,8 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
       </div>
 
       {value ? (
-        <div className="flex items-start justify-between gap-2 bg-[#EEF1F7] border border-[#EEF1F7] rounded-xl px-3 py-2">
-          <p className="text-xs text-slate-600 flex items-start gap-1.5">
+        <div className="flex flex-col sm:flex-row items-start justify-between gap-2 bg-[#EEF1F7] border border-[#EEF1F7] rounded-xl px-3 py-2">
+          <p className="min-w-0 max-w-full [overflow-wrap:anywhere] text-xs text-slate-600 flex items-start gap-1.5">
             <MapPin size={13} className="mt-0.5 shrink-0 text-[#1C2D50]" />
             {value.address}
           </p>

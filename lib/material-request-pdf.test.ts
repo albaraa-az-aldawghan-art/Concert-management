@@ -9,7 +9,7 @@ test("material request PDF prints exact stock quantities, remaining after cancel
   assert.ok(html.includes('class="num">12</td>'));
   assert.ok(html.includes('class="num">20</td>'));
   assert.ok(html.includes("أرز &amp; حبوب"));
-  assert.ok(html.includes("تصنيف المادة وقت الطلب: المطعم، الحفلات"));
+  assert.ok(!html.includes("تصنيف المادة وقت الطلب"));
   assert.ok(html.includes("أحمد &lt;محمد&gt;"));
   assert.ok(!html.includes("<script>"));
   assert.ok(!/[٠-٩۰-۹]/.test(html));
@@ -22,6 +22,20 @@ test("a mixed request PDF identifies both requesting departments", () => {
   ] };
   const html = buildMaterialRequestPdf(mixed, mixed.lines, "عام", "", "");
   assert.match(html, /القسم: <strong>المطعم، الحفلات<\/strong>/);
-  assert.match(html, /جهة الطلب: المطعم/);
-  assert.match(html, /جهة الطلب: الحفلات/);
+  assert.ok(!html.includes("جهة الطلب:"));
+  const headers = [...html.matchAll(/<thead>(.*?)<\/thead>/g)].map(match => match[1]);
+  assert.equal(headers.length, 2);
+  assert.ok(headers[0].includes("المطعم") && headers[1].includes("الحفلات"));
+  assert.ok(html.indexOf('class="department-row"><td colspan="7">المطعم') < html.indexOf("أرز &amp; حبوب"));
+  assert.ok(html.indexOf("أرز &amp; حبوب") < html.indexOf('class="department-row"><td colspan="7">الحفلات'));
+  assert.ok(html.indexOf('class="department-row"><td colspan="7">الحفلات') < html.indexOf("زيت"));
+});
+test("mixed PDF groups every material under restaurant, concerts, contracts, then general", () => {
+  const lines = ["general", "contracts", "restaurant", "concerts"].map((section, i) => ({
+    ...request.lines[0], barcode: `ITEM-${i}`, name: `مادة ${i}`, section: section as "general" | "contracts" | "restaurant" | "concerts",
+  }));
+  const html = buildMaterialRequestPdf({ ...request, section: "general", lines }, lines, "عام", "", "");
+  const headings = [...html.matchAll(/class="department-row"><td colspan="7">([^<]+)<\/td>/g)].map(match => match[1]);
+  assert.deepEqual(headings, ["المطعم", "الحفلات", "التعاقدات", "عام"]);
+  assert.deepEqual([...html.matchAll(/<td>مادة (\d)<\/td>/g)].map(match => Number(match[1])), [2, 3, 1, 0]);
 });

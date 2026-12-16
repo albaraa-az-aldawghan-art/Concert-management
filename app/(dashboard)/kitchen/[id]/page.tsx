@@ -1,4 +1,5 @@
 "use client";
+import { useSheetPreview } from "@/lib/use-sheet-preview";
 
 /* تفاصيل طلب المطبخ: أصناف الأكل وكمياتها وبيانات الحفلة، وطباعته. */
 import { useEffect, useState } from "react";
@@ -36,13 +37,7 @@ export default function KitchenSheetPage() {
   const [printing, setPrinting] = useState(false);
 
   // Scale the fixed-width sheet down to fit small screens (preview only)
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => {
-    const calc = () => setZoom(Math.min(1, (window.innerWidth - 40) / 733));
-    calc();
-    window.addEventListener("resize", calc);
-    return () => window.removeEventListener("resize", calc);
-  }, []);
+  const { container, zoom } = useSheetPreview(733);
 
   // Desktop: native print dialog. Mobile (esp. iOS where window.print takes
   // ~60s): generate a PDF fast and open the share sheet (Print/Save inside).
@@ -146,7 +141,7 @@ export default function KitchenSheetPage() {
         }
       `}</style>
 
-      <div className="max-w-3xl mx-auto space-y-4">
+      <div ref={container} className="max-w-3xl mx-auto space-y-4">
         {/* Controls */}
         <div className="no-print flex items-center gap-2 flex-wrap">
           <Link href="/kitchen" className="flex items-center gap-1 text-sm text-[#1C2D50] font-semibold">
