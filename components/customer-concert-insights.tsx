@@ -83,7 +83,7 @@ export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, 
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatTile label="حفلات مطابقة" value={money(i.active)} unit="حفلة" hint={`${money(i.customers)} عميل${i.cancelled ? ` · ${i.cancelled} ملغاة لا تدخل في الأرقام` : ""}`} />
-        <StatTile label="إجمالي الأشخاص" value={money(i.people)} unit="شخص" hint="بحساب أقل رقم في كل حفلة (100-120 = 100)" />
+        <StatTile label="إجمالي الأشخاص" value={money(i.people)} unit="شخص" />
         <StatTile label="متوسط الأشخاص للحفلة" value={money(i.averagePeople)} unit="شخص" hint={i.minPeople != null ? `من ${money(i.minPeople)} إلى ${money(i.maxPeople)}` : "لا أعداد مسجَّلة"} />
         {access.financial
           ? <StatTile label="قيمة الحفلات" value={money(i.value)} hint={`محصَّل ${money(i.collected)} · متبقي ${money(i.remaining)}`} tone={i.remaining > 0 ? "warn" : "good"} />

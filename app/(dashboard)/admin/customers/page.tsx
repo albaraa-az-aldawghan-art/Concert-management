@@ -231,7 +231,7 @@ export default function CustomersPage() {
         {access.financial && <Filter label="الحالة المالية" value={financial} onChange={(value) => { setFinancial(value); setPage(1); }} options={[["", "الكل"], ["paid", "مسدد"], ["due", "عليه متبقي"]]} />}
         {access.activity && <Filter label="أنشأ الحفلة (موظف/حساب)" value={recorder} onChange={(value) => { setRecorder(value); setPage(1); }} options={[["", "كل الموظفين"], ...recorderOptions.map((name) => [name, name])]} />}
         <div className="flex items-end justify-between gap-3 sm:col-span-2 lg:col-span-4">
-          <p className={`text-[11px] leading-5 ${peopleRangeInvalid ? "font-semibold text-red-600" : "text-slate-400"}`}>{peopleRangeInvalid ? "الحد الأدنى لعدد الأشخاص أكبر من الحد الأعلى — لم يُطبَّق فلتر الأشخاص." : "يُحسب عدد الأشخاص بأقل رقم مكتوب في الحفلة (مثلاً «100-120» تُحسب 100)، وتُطبَّق الفلاتر على الحفلات نفسها لا على العميل ككل."}</p>
+          <p className={`text-[11px] leading-5 ${peopleRangeInvalid ? "font-semibold text-red-600" : "text-slate-400"}`}>{peopleRangeInvalid ? "الحد الأدنى لعدد الأشخاص أكبر من الحد الأعلى — لم يُطبَّق فلتر الأشخاص." : ""}</p>
           {hasAnyFilter && <button type="button" onClick={clearFilters} className="h-9 shrink-0 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">مسح الفلاتر</button>}
         </div>
       </div>
