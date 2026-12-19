@@ -27,8 +27,12 @@ export function NotificationsBell() {
       } catch { if (active) setError("تعذر تحميل الإشعارات"); }
     }
     void refresh();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 30000);
-    const onFocus = () => void refresh();
+    /* كل استطلاع يقرأ حتى 20 إشعاراً + مستندات الصلاحيات من حصة Firestore
+       المجانية؛ كل 30 ثانية كان يستهلك آلاف القراءات في الساعة لكل تبويب. */
+    let last = Date.now();
+    const run = () => { last = Date.now(); void refresh(); };
+    const timer = setInterval(() => { if (document.visibilityState === "visible") run(); }, 300000);
+    const onFocus = () => { if (Date.now() - last > 120000) run(); };
     window.addEventListener("focus", onFocus);
     return () => { active = false; clearInterval(timer); window.removeEventListener("focus", onFocus); };
   }, [appUser?.uid]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -57,7 +57,7 @@ export function ActivityFeed({ full = false }: { full?: boolean }) {
   useEffect(() => {
     const requests = generation;
     const initial = window.setTimeout(() => void load(), 0);
-    const timer = !full ? window.setInterval(() => { if (document.visibilityState === "visible") void load(undefined, true); }, 15000) : null;
+    const timer = !full ? window.setInterval(() => { if (document.visibilityState === "visible") void load(undefined, true); }, 300000) : null;
     return () => { requests.current++; clearTimeout(initial); if (timer) clearInterval(timer); };
   }, [load, full]);
 
