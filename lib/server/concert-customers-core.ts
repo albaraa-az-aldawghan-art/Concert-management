@@ -131,6 +131,8 @@ export async function listConcertCustomers(db: Firestore): Promise<ConcertCustom
         createdAt: iso(data.createdAt),
         venueName: text(data.venueName) || null,
         peopleCount: text(data.peopleCount) || null,
+        createdBy: text(data.createdBy),
+        createdByName: users.get(text(data.createdBy)) || "—",
         status,
         price,
         paid,

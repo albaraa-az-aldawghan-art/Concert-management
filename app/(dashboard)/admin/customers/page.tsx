@@ -18,8 +18,11 @@ import {
   ConcertCustomerSummary, CustomerConcertSummary, getConcertCustomers, saveConcertCustomer,
 } from "@/lib/firestore/customers";
 import {
-  CUSTOMER_CONCERT_PAGE_SIZE, CUSTOMER_PAGE_SIZE, filterConcertCustomers, pageOf,
+  CUSTOMER_CONCERT_PAGE_SIZE, CUSTOMER_PAGE_SIZE, filterConcertCustomers, hasConcertScope, pageOf,
 } from "@/lib/customer-list";
+import { buildConcertInsights } from "@/lib/customer-concert-insights";
+import { parsePeopleCount, parsePeopleLimit } from "@/lib/people-count";
+import { ConcertInsightsPanel } from "@/components/customer-concert-insights";
 import { auth } from "@/lib/firebase";
 import { downloadBlob } from "@/lib/download-file";
 import { customerAccess, type CustomerAccess } from "@/lib/customer-permissions";
@@ -56,6 +59,8 @@ export default function CustomersPage() {
   const [frequency, setFrequency] = useState("");
   const [financial, setFinancial] = useState("");
   const [recorder, setRecorder] = useState("");
+  const [peopleMin, setPeopleMin] = useState("");
+  const [peopleMax, setPeopleMax] = useState("");
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>("concerts");
   const [editing, setEditing] = useState(false);
@@ -93,8 +98,11 @@ export default function CustomersPage() {
     return () => { active = false; };
   }, [allowed, showToast]);
 
-  const recorderOptions = useMemo(() => [...new Set(customers.map((customer) => customer.firstCreatedByName).filter((name) => name && name !== "—"))].sort((a, b) => a.localeCompare(b, "ar")), [customers]);
-  const filtered = useMemo(() => filterConcertCustomers(customers, {
+  const recorderOptions = useMemo(() => [...new Set(customers.flatMap((customer) => customer.concerts.map((concert) => concert.createdByName ?? "")).filter((name) => name && name !== "—"))].sort((a, b) => a.localeCompare(b, "ar")), [customers]);
+  const minLimit = parsePeopleLimit(peopleMin);
+  const maxLimit = parsePeopleLimit(peopleMax);
+  const peopleRangeInvalid = minLimit != null && maxLimit != null && minLimit > maxLimit;
+  const scope = useMemo(() => ({
     search,
     period: period as "" | "week" | "next-week" | "month" | "year",
     dateFrom,
@@ -102,7 +110,29 @@ export default function CustomersPage() {
     frequency: frequency as "" | "one" | "returning",
     financial: access.financial ? financial as "" | "paid" | "due" : "",
     recorder: access.activity ? recorder : "",
-  }), [customers, search, period, dateFrom, dateTo, frequency, financial, recorder, access.financial, access.activity]);
+    peopleMin: peopleRangeInvalid ? null : minLimit,
+    peopleMax: peopleRangeInvalid ? null : maxLimit,
+  }), [search, period, dateFrom, dateTo, frequency, financial, recorder, minLimit, maxLimit, peopleRangeInvalid, access.financial, access.activity]);
+  const filtered = useMemo(() => filterConcertCustomers(customers, scope), [customers, scope]);
+  const concertScoped = hasConcertScope(scope);
+  const insights = useMemo(() => concertScoped ? buildConcertInsights(filtered) : null, [concertScoped, filtered]);
+  const excludedUnspecified = useMemo(() => {
+    if (scope.peopleMin == null && scope.peopleMax == null) return 0;
+    const without = filterConcertCustomers(customers, { ...scope, peopleMin: null, peopleMax: null });
+    return without.reduce((sum, customer) => sum + customer.concerts.filter((concert) => parsePeopleCount(concert.peopleCount) == null).length, 0);
+  }, [customers, scope]);
+  const filterChips = useMemo(() => {
+    const chips: string[] = [];
+    if (scope.peopleMin != null || scope.peopleMax != null) chips.push(scope.peopleMin != null && scope.peopleMax != null ? `الأشخاص من ${scope.peopleMin} إلى ${scope.peopleMax}` : scope.peopleMin != null ? `الأشخاص ${scope.peopleMin} فأكثر` : `الأشخاص حتى ${scope.peopleMax}`);
+    if (dateFrom || dateTo) chips.push(`التاريخ ${dateFrom || "…"} ← ${dateTo || "…"}`);
+    if (scope.recorder) chips.push(`أنشأها: ${scope.recorder}`);
+    if (period) chips.push("حسب الفترة");
+    return chips;
+  }, [scope, dateFrom, dateTo, period]);
+  const hasAnyFilter = !!(search || period || dateFrom || dateTo || frequency || financial || recorder || peopleMin || peopleMax);
+  function clearFilters() {
+    setSearch(""); setPeriod(""); setDateFrom(""); setDateTo(""); setFrequency(""); setFinancial(""); setRecorder(""); setPeopleMin(""); setPeopleMax(""); setPage(1);
+  }
 
   const customerPages = pageOf(filtered, page, CUSTOMER_PAGE_SIZE);
   const safePage = customerPages.page;
@@ -143,6 +173,10 @@ export default function CustomersPage() {
       showToast("تاريخ البداية يجب أن يكون قبل تاريخ النهاية", "error");
       return;
     }
+    if (peopleRangeInvalid) {
+      showToast("الحد الأدنى لعدد الأشخاص يجب ألا يتجاوز الحد الأعلى", "error");
+      return;
+    }
     setExporting(true);
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -151,7 +185,7 @@ export default function CustomersPage() {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          filters: { search, period, dateFrom, dateTo, frequency, financial, recorder },
+          filters: { search, period, dateFrom, dateTo, frequency, financial, recorder, peopleMin, peopleMax },
           customerIds: exportIds,
         }),
       });
@@ -186,15 +220,24 @@ export default function CustomersPage() {
         {access.financial && <Stat label="إجمالي المتبقي" value={`${money(totalRemaining)} ريال`} hint={`على ${filtered.filter((customer) => customer.totalRemaining > 0).length} عميلاً`} icon={<WalletCards size={18} />} danger={totalRemaining > 0} />}
       </div>
 
-      <div className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:grid-cols-2 xl:grid-cols-[2fr_repeat(6,1fr)]">
-        <label className="space-y-1"><span className="text-[11px] font-semibold text-slate-500">بحث</span><div className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3"><Search size={15} className="text-slate-400" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="الاسم، الجوال، رقم الحفلة أو المكان..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></div></label>
+      <div className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+        <label className="space-y-1 sm:col-span-2"><span className="text-[11px] font-semibold text-slate-500">بحث</span><div className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3"><Search size={15} className="text-slate-400" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="الاسم، الجوال، رقم الحفلة أو المكان..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></div></label>
         <Filter label="آخر حفلة" value={period} onChange={(value) => { setPeriod(value); setPage(1); }} options={[["", "كل الفترات"], ["week", "هذا الأسبوع"], ["next-week", "الأسبوع القادم"], ["month", "هذا الشهر"], ["year", "هذه السنة"]]} />
         <label className="space-y-1"><span className="text-[11px] font-semibold text-slate-500">تاريخ الحفلة من</span><LatinInput type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDateFrom(event.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1C2D50]" /></label>
         <label className="space-y-1"><span className="text-[11px] font-semibold text-slate-500">تاريخ الحفلة إلى</span><LatinInput type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDateTo(event.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1C2D50]" /></label>
+        <label className="space-y-1"><span className="text-[11px] font-semibold text-slate-500">عدد الأشخاص في الحفلة — من</span><LatinInput type="number" min={0} inputMode="numeric" value={peopleMin} placeholder="مثال: 100" onChange={(event) => { setPeopleMin(event.target.value); setPage(1); }} className={`h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:border-[#1C2D50] ${peopleRangeInvalid ? "border-red-400" : "border-slate-200"}`} /></label>
+        <label className="space-y-1"><span className="text-[11px] font-semibold text-slate-500">عدد الأشخاص في الحفلة — إلى</span><LatinInput type="number" min={0} inputMode="numeric" value={peopleMax} placeholder="مثال: 120" onChange={(event) => { setPeopleMax(event.target.value); setPage(1); }} className={`h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:border-[#1C2D50] ${peopleRangeInvalid ? "border-red-400" : "border-slate-200"}`} /></label>
         <Filter label="عدد الحفلات" value={frequency} onChange={(value) => { setFrequency(value); setPage(1); }} options={[["", "الكل"], ["one", "حفلة واحدة"], ["returning", "عميل متكرر"]]} />
         {access.financial && <Filter label="الحالة المالية" value={financial} onChange={(value) => { setFinancial(value); setPage(1); }} options={[["", "الكل"], ["paid", "مسدد"], ["due", "عليه متبقي"]]} />}
-        {access.activity && <Filter label="المسجل بواسطة" value={recorder} onChange={(value) => { setRecorder(value); setPage(1); }} options={[["", "كل الموظفين"], ...recorderOptions.map((name) => [name, name])]} />}
+        {access.activity && <Filter label="أنشأ الحفلة (موظف/حساب)" value={recorder} onChange={(value) => { setRecorder(value); setPage(1); }} options={[["", "كل الموظفين"], ...recorderOptions.map((name) => [name, name])]} />}
+        <div className="flex items-end justify-between gap-3 sm:col-span-2 lg:col-span-4">
+          <p className={`text-[11px] leading-5 ${peopleRangeInvalid ? "font-semibold text-red-600" : "text-slate-400"}`}>{peopleRangeInvalid ? "الحد الأدنى لعدد الأشخاص أكبر من الحد الأعلى — لم يُطبَّق فلتر الأشخاص." : "يُحسب عدد الأشخاص بأقل رقم مكتوب في الحفلة (مثلاً «100-120» تُحسب 100)، وتُطبَّق الفلاتر على الحفلات نفسها لا على العميل ككل."}</p>
+          {hasAnyFilter && <button type="button" onClick={clearFilters} className="h-9 shrink-0 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">مسح الفلاتر</button>}
+        </div>
       </div>
+
+      {insights && <ConcertInsightsPanel headline={`${scope.recorder ? `الموظف «${scope.recorder}»` : "كل الموظفين"}${dateFrom || dateTo ? ` من ${dateFrom || "البداية"} إلى ${dateTo || "الآن"}` : ""}: ${insights.active.toLocaleString("en-US")} حفلة، مجموع الأشخاص ${insights.people.toLocaleString("en-US")} شخص`} insights={insights} access={access} canOpenConcert={can("concerts")} chips={filterChips} excludedUnspecified={excludedUnspecified}
+        onSelectCustomer={(id) => { setSelectedId(id); setTab("concerts"); }} />}
 
       {customers.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-400">لا توجد حفلات مسجلة لإنشاء ملفات العملاء منها.</div> : (
         <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">

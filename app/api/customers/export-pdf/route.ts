@@ -9,6 +9,7 @@ import { selectCustomerStatements } from "@/lib/customer-pdf-scope";
 import { listConcertCustomers } from "@/lib/server/concert-customers-core";
 import { ApiError, require_, requirePage, requireCaller, withActivityResponse } from "@/lib/server/guard";
 import { customerAccess } from "@/lib/customer-permissions";
+import { parsePeopleLimit } from "@/lib/people-count";
 import { launchPdfBrowser } from "@/lib/server/pdf-browser";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,8 @@ function filtersFrom(value: unknown): CustomerFilters {
     frequency: item.frequency === "one" || item.frequency === "returning" ? item.frequency : "",
     financial: item.financial === "paid" || item.financial === "due" ? item.financial : "",
     recorder: text(item.recorder, 120),
+    peopleMin: parsePeopleLimit(item.peopleMin),
+    peopleMax: parsePeopleLimit(item.peopleMax),
   };
 }
 
@@ -44,6 +47,7 @@ async function download(req: NextRequest) {
       if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))) throw new ApiError("تاريخ الفلتر غير صحيح");
     }
     if (filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) throw new ApiError("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
+    if (filters.peopleMin != null && filters.peopleMax != null && filters.peopleMin > filters.peopleMax) throw new ApiError("الحد الأدنى لعدد الأشخاص يجب ألا يتجاوز الحد الأعلى");
     if (body.customerIds !== undefined && (!Array.isArray(body.customerIds) || body.customerIds.length > 2000 || body.customerIds.some((id) => typeof id !== "string" || id.length > 150))) throw new ApiError("اختيار العملاء غير صحيح");
     const generatedAt = new Date();
     const records = await listConcertCustomers(caller.db);

@@ -7,6 +7,9 @@ export interface CustomerConcertSummary {
   createdAt: string | null;
   venueName: string | null;
   peopleCount: string | null;
+  /** من أنشأ الحفلة — اختياريان لأن مستندات ونسخ قديمة قد تخلو منهما */
+  createdBy?: string;
+  createdByName?: string;
   status: string;
   price: number;
   paid: number;

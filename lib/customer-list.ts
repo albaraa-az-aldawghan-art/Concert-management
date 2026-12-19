@@ -1,6 +1,7 @@
 import type { ConcertCustomerSummary } from "@/lib/firestore/customers";
 import { getWeekBounds } from "./date-period";
 import { eventDateString, riyadhDateString } from "./event-date";
+import { parsePeopleCount, peopleInRange } from "./people-count";
 
 export const CUSTOMER_PAGE_SIZE = 20;
 export const CUSTOMER_CONCERT_PAGE_SIZE = 10;
@@ -12,7 +13,16 @@ export interface CustomerFilters {
   dateTo?: string;
   frequency: "" | "one" | "returning";
   financial: "" | "paid" | "due";
+  /** من أنشأ الحفلة — يُطبَّق على كل حفلة لا على العميل ككل */
   recorder: string;
+  /** حد أدنى وأعلى لعدد الأشخاص في الحفلة الواحدة (بأقل رقم يُكتب فيها) */
+  peopleMin?: number | null;
+  peopleMax?: number | null;
+}
+
+/** هل يقيّد الفلتر الحفلات نفسها (لا العملاء فقط)؟ */
+export function hasConcertScope(filters: Pick<CustomerFilters, "dateFrom" | "dateTo" | "recorder" | "peopleMin" | "peopleMax">): boolean {
+  return Boolean(filters.dateFrom || filters.dateTo || filters.recorder || filters.peopleMin != null || filters.peopleMax != null);
 }
 
 function dateOnly(value: string | null): string {
@@ -22,23 +32,31 @@ function dateOnly(value: string | null): string {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
 }
 
-/** Scope customer details and totals to the selected concert-date range. */
-export function scopeCustomersToConcertDates(
+/** يُبقي في كل عميل الحفلات المطابقة فقط ويعيد حساب أرقامه منها.
+ *  التاريخ وعدد الأشخاص ومنشئ الحفلة شروط على **الحفلة** لا على العميل، فعميل
+ *  له ثلاث حفلات ويطابق واحدة منها يظهر بتلك الحفلة وأرقامها وحدها. */
+export function scopeCustomersByConcert(
   customers: ConcertCustomerSummary[],
-  dateFrom = "",
-  dateTo = "",
+  scope: Pick<CustomerFilters, "dateFrom" | "dateTo" | "recorder" | "peopleMin" | "peopleMax">,
 ): ConcertCustomerSummary[] {
-  if (!dateFrom && !dateTo) return customers;
+  if (!hasConcertScope(scope)) return customers;
+  const { dateFrom = "", dateTo = "", recorder = "", peopleMin = null, peopleMax = null } = scope;
+  const byPeople = peopleMin != null || peopleMax != null;
 
   return customers.flatMap((customer) => {
     const concerts = customer.concerts.filter((concert) => {
-      const date = dateOnly(concert.date);
-      if (!date) return false;
-      if (dateFrom && date < dateFrom) return false;
-      if (dateTo && date > dateTo) return false;
+      if (dateFrom || dateTo) {
+        const date = dateOnly(concert.date);
+        if (!date) return false;
+        if (dateFrom && date < dateFrom) return false;
+        if (dateTo && date > dateTo) return false;
+      }
+      if (recorder && concert.createdByName !== recorder) return false;
+      if (byPeople && !peopleInRange(parsePeopleCount(concert.peopleCount), peopleMin, peopleMax)) return false;
       return true;
     });
     if (concerts.length === 0) return [];
+    if (concerts.length === customer.concerts.length) return [customer];
 
     const concertIds = new Set(concerts.map((concert) => concert.id));
     const lastConcertAt = concerts
@@ -64,12 +82,21 @@ export function scopeCustomersToConcertDates(
   });
 }
 
+/** Scope customer details and totals to the selected concert-date range. */
+export function scopeCustomersToConcertDates(
+  customers: ConcertCustomerSummary[],
+  dateFrom = "",
+  dateTo = "",
+): ConcertCustomerSummary[] {
+  return scopeCustomersByConcert(customers, { dateFrom, dateTo, recorder: "" });
+}
+
 export function filterConcertCustomers(
   customers: ConcertCustomerSummary[],
   filters: CustomerFilters,
   now = new Date(),
 ) {
-  customers = scopeCustomersToConcertDates(customers, filters.dateFrom, filters.dateTo);
+  customers = scopeCustomersByConcert(customers, filters);
   const query = filters.search.trim().toLocaleLowerCase("ar");
   return customers.filter((customer) => {
     const searchable = [
@@ -87,7 +114,6 @@ export function filterConcertCustomers(
     if (filters.frequency === "returning" && customer.concertCount < 2) return false;
     if (filters.financial === "paid" && customer.totalRemaining > 0) return false;
     if (filters.financial === "due" && customer.totalRemaining <= 0) return false;
-    if (filters.recorder && customer.firstCreatedByName !== filters.recorder) return false;
 
     if (filters.period) {
       if (!customer.lastConcertAt) return false;

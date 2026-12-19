@@ -17,6 +17,8 @@ export interface CustomerPdfFilters {
   frequency?: string;
   financial?: string;
   recorder?: string;
+  peopleMin?: number | null;
+  peopleMax?: number | null;
 }
 
 export interface CustomerPdfOptions {
@@ -99,7 +101,10 @@ function activeFilterText(filters: CustomerPdfFilters = {}, now = new Date()) {
   if (filters.frequency === "returning") labels.push("عدد الحفلات: عميل متكرر");
   if (filters.financial === "paid") labels.push("الحالة المالية: مسدد");
   if (filters.financial === "due") labels.push("الحالة المالية: عليه متبقي");
-  if (filters.recorder) labels.push(`المسجل بواسطة: ${filters.recorder}`);
+  if (filters.recorder) labels.push(`الحفلات التي أنشأها: ${filters.recorder}`);
+  if (filters.peopleMin != null && filters.peopleMax != null) labels.push(`عدد الأشخاص في الحفلة: من ${filters.peopleMin} إلى ${filters.peopleMax}`);
+  else if (filters.peopleMin != null) labels.push(`عدد الأشخاص في الحفلة: ${filters.peopleMin} فأكثر`);
+  else if (filters.peopleMax != null) labels.push(`عدد الأشخاص في الحفلة: حتى ${filters.peopleMax}`);
   return labels.length > 0 ? labels.join(" | ") : "كل العملاء وجميع الفترات";
 }
 
