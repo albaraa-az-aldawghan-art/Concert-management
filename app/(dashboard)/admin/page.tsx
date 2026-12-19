@@ -4,6 +4,8 @@
 import { riyadhDateString } from "@/lib/event-date";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { ANALYTICS_SECTIONS } from "@/lib/analytics-types";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAllUsers } from "@/lib/firestore/users";
 import { getWarehouseItems } from "@/lib/firestore/warehouse";
@@ -22,6 +24,9 @@ import {
   UtensilsCrossed, FileSignature,
 } from "lucide-react";
 
+/* الرسوم تُحمَّل عند فتح تبويب التحليلات فقط، فلا تثقل الدخول لمن لا يفتحها */
+const AnalyticsDashboard = dynamic(() => import("@/components/analytics/AnalyticsDashboard"), { ssr: false });
+
 function calcHallCost(c: Concert): number {
   if (!c.hallCostType || !c.hallCostValue) return 0;
   if (c.hallCostType === "percentage") return (c.price ?? 0) * c.hallCostValue / 100;
@@ -37,6 +42,8 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [view, setView] = useState<"home" | "analytics">("home");
+  const canAnalytics = ANALYTICS_SECTIONS.some((s) => feat("dashboard", s.feature));
 
   useEffect(() => {
     let active = true;
@@ -108,6 +115,19 @@ export default function AdminDashboard() {
         description="الأقسام الرئيسية والمتابعات المالية والتشغيلية في مكان واحد"
         icon={LayoutDashboard}
       />
+
+      {canAnalytics && (
+        <div role="tablist" aria-label="عرض لوحة التحكم" className="flex gap-1 rounded-2xl bg-slate-100/80 p-1 w-fit max-w-full">
+          {([["home", "نظرة عامة"], ["analytics", "التحليلات التفصيلية"]] as const).map(([key, label]) => (
+            <button key={key} role="tab" type="button" aria-selected={view === key} onClick={() => setView(key)}
+              className={`rounded-xl px-5 py-2 text-sm font-bold transition-colors ${view === key ? "bg-white text-[#1C2D50] shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === "analytics" && canAnalytics ? <AnalyticsDashboard /> : (<>
 
       {/* الأقسام الرئيسية الثلاثة مستقلة وواضحة؛ خدمات كل قسم تظهر داخله. */}
       <section className="space-y-3">
@@ -354,6 +374,7 @@ export default function AdminDashboard() {
         </div>
       </Card>}
       <ActivityFeed />
+      </>)}
     </PageShell>
   );
 }

@@ -472,3 +472,33 @@ input, select, textarea,
   .voucher-register td:last-child button { flex: 1; }
   .voucher-register td:last-child > button { width: 100%; }
 }
+
+/* ═══ التحليلات: ألوان الرسوم البيانية ═══
+   اللوحة الفئوية مُتحقَّق منها بسكربت validate_palette (فصل الألوان لعمى
+   الألوان وتباعدها). الترتيب ثابت ولا يُدار بالدوران: الكيان يحمل لونه دائماً. */
+.viz-root {
+  --viz-surface: #ffffff;
+  --viz-ink: #191919;
+  --viz-ink-2: #666666;
+  --viz-grid: #e7e7e7;
+  --viz-axis: #c2c2c2;
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-5: #ee7fac;
+  --viz-6: #008a17;
+  --viz-7: #6a4ce2;
+  --viz-8: #ec4647;
+  --viz-other: #9a9a9a;
+  --viz-track: #cce3fd;
+  --viz-good: #006c10;
+  --viz-bad: #dc3c3d;
+  --viz-warn: #b87500;
+}
+.viz-root .viz-fade { transition: opacity 0.2s ease; }
+.viz-root .viz-loading { opacity: 0.55; pointer-events: none; }
+.viz-root svg text { font-family: inherit; }
+@media (forced-colors: active) {
+  .viz-root svg [fill^="var(--viz"] { fill: CanvasText; }
+}

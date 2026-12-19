@@ -84,6 +84,22 @@ export const PERMISSION_CATALOG: PermissionPageDef[] = [
           { key: "quick_links",  label: "الروابط السريعة" },
         ],
       },
+      {
+        key: "analytics",
+        label: "التحليلات التفصيلية",
+        hint: "لوحة الرسوم البيانية في لوحة التحكم — كل قسم يُمنح وحده، ولا يُحسب على الخادم ما لا يملكه المستخدم",
+        actions: [],
+        fields: [
+          { key: "an_overview",   label: "نظرة شاملة (مجموع الأقسام)" },
+          { key: "an_concerts",   label: "تحليلات الحفلات" },
+          { key: "an_restaurant", label: "تحليلات المطعم" },
+          { key: "an_contracts",  label: "تحليلات التعاقدات" },
+          { key: "an_inventory",  label: "تحليلات المخزون والمشتريات" },
+          { key: "an_expenses",   label: "تحليلات المصروفات" },
+          { key: "an_profit",     label: "الربحية والأرباح", hint: "يُظهر الربح في كل قسم وصفحة الربحية داخل التحليلات", sensitive: true },
+          { key: "an_detail",     label: "جداول التفصيل (أسماء العملاء والأصناف والحفلات)", sensitive: true },
+        ],
+      },
     ],
   },
 
