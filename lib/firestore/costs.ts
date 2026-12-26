@@ -16,6 +16,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { CostItem, CostIncoming, CostOutgoing, CostSettings, CostDepartment, CostProduction, CostDamage, RecipeLine, OutgoingChannel } from "@/types";
+import { cachedRead } from "@/lib/read-cache";
 
 /* ── إعدادات التكاليف (الوحدات والأقسام) ────────────────────── */
 
@@ -67,7 +68,11 @@ export async function deleteRawCategory(name: string): Promise<{ affected: numbe
    الباركود نفسه هو معرّف المستند: لا حاجة لفحص تكرار منفصل،
    والبحث عند مسح الباركود = قراءة مباشرة بالمعرّف. */
 
-export async function getCostItems(): Promise<CostItem[]> {
+export function getCostItems(): Promise<CostItem[]> {
+  return cachedRead("costItems", fetchCostItems);
+}
+
+async function fetchCostItems(): Promise<CostItem[]> {
   const snap = await getDocs(collection(db, "cost_items"));
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as CostItem))
@@ -220,7 +225,11 @@ export async function addPurchaseSupplier(name: string): Promise<string> {
   return result.name;
 }
 
-export async function getCostIncoming(): Promise<CostIncoming[]> {
+export function getCostIncoming(): Promise<CostIncoming[]> {
+  return cachedRead("costIncoming", fetchCostIncoming);
+}
+
+async function fetchCostIncoming(): Promise<CostIncoming[]> {
   const snap = await getDocs(collection(db, "cost_incoming"));
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as CostIncoming))
@@ -262,7 +271,11 @@ export async function addCostIncomingInvoice(data: {
    المُنتَج = مجموع تكاليف مدخلاته، فيصير متوسط سعره صادقاً تلقائياً
    ومنه تُحسب تكلفة أصناف الأكل المرتبطة به. */
 
-export async function getCostProductions(): Promise<CostProduction[]> {
+export function getCostProductions(): Promise<CostProduction[]> {
+  return cachedRead("costProductions", fetchCostProductions);
+}
+
+async function fetchCostProductions(): Promise<CostProduction[]> {
   const snap = await getDocs(collection(db, "cost_production"));
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as CostProduction))
@@ -322,7 +335,11 @@ export async function updateProductionRecipe(barcode: string, recipe: RecipeLine
 
 /* ── المنصرف ───────────────────────────────────────────────── */
 
-export async function getCostOutgoing(): Promise<CostOutgoing[]> {
+export function getCostOutgoing(): Promise<CostOutgoing[]> {
+  return cachedRead("costOutgoing", fetchCostOutgoing);
+}
+
+async function fetchCostOutgoing(): Promise<CostOutgoing[]> {
   const snap = await getDocs(collection(db, "cost_outgoing"));
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as CostOutgoing))

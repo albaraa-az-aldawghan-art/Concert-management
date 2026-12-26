@@ -12,6 +12,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { WarehouseItem } from "@/types";
+import { cachedRead, invalidateReads } from "@/lib/read-cache";
 
 export async function getWarehouseCategories(): Promise<string[]> {
   const data = await api.get<{ categories?: unknown }>("/api/settings/warehouse");
@@ -38,7 +39,11 @@ export async function addWarehouseItem(
   return { id, ...snap.data() } as WarehouseItem;
 }
 
-export async function getWarehouseItems(): Promise<WarehouseItem[]> {
+export function getWarehouseItems(): Promise<WarehouseItem[]> {
+  return cachedRead("warehouseItems", fetchWarehouseItems);
+}
+
+async function fetchWarehouseItems(): Promise<WarehouseItem[]> {
   const snap = await getDocs(
     query(collection(db, "warehouse_items"), orderBy("createdAt", "desc"))
   );
@@ -74,6 +79,7 @@ export async function decreaseAvailableCount(id: string, amount: number) {
   await updateDoc(doc(db, "warehouse_items", id), {
     availableCount: item.availableCount - amount,
   });
+  invalidateReads();
 }
 
 export async function increaseAvailableCount(id: string, amount: number) {
@@ -82,4 +88,5 @@ export async function increaseAvailableCount(id: string, amount: number) {
   await updateDoc(doc(db, "warehouse_items", id), {
     availableCount: Math.min(item.availableCount + amount, item.totalCount),
   });
+  invalidateReads();
 }

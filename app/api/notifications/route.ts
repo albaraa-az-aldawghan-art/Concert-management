@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   return handle(async () => {
     const caller = await requireCaller(req);
     const snap = await caller.db.collection("users").doc(caller.uid).collection("notifications")
-      .orderBy("createdAt", "desc").limit(20).get();
+      .orderBy("createdAt", "desc").limit(10).get();
     return { rows: snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
   });
 }

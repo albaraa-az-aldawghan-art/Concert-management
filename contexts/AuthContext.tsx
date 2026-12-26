@@ -4,6 +4,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { setReadCacheUser } from "@/lib/read-cache";
 import { getUserById } from "@/lib/firestore/users";
 import { getCustomRoleById } from "@/lib/firestore/roles";
 import { canAccess, canFeature, firstAllowedPath, roleDocIdFor } from "@/lib/permissions";
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setReadCacheUser(user?.uid ?? null);
       setFirebaseUser(user);
       if (user) {
         const userData = await getUserById(user.uid);

@@ -17,10 +17,15 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { FoodCategory, ConcertFood } from "@/types";
+import { cachedRead, invalidateReads } from "@/lib/read-cache";
 
 /* أقسام الأكل القديمة — حلّت محلّها منتجات البيع. تبقى القراءة لأن
    حفلات سابقة تشير إليها، وأُزيلت كل كتابة عليها. */
-export async function getFoodCategories(): Promise<FoodCategory[]> {
+export function getFoodCategories(): Promise<FoodCategory[]> {
+  return cachedRead("foodCategories", fetchFoodCategories);
+}
+
+async function fetchFoodCategories(): Promise<FoodCategory[]> {
   const snap = await getDocs(
     query(collection(db, "food_categories"), orderBy("createdAt", "asc"))
   );
@@ -44,6 +49,7 @@ export async function updateFoodCategoriesOrder(orderedIds: string[]): Promise<v
     batch.update(doc(db, "food_categories", id), { order: index });
   });
   await batch.commit();
+  invalidateReads();
 }
 
 export async function getConcertFood(concertId: string): Promise<ConcertFood[]> {

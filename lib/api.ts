@@ -1,4 +1,5 @@
 import { auth } from "@/lib/firebase";
+import { invalidateReads } from "@/lib/read-cache";
 
 /* ═══════════════════════════════════════════════════════════════
    جسر العميل إلى الخادم.
@@ -40,6 +41,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       (res.status === 401 ? "انتهت الجلسة — أعد تسجيل الدخول" : "تعذّر إتمام العملية");
     throw new Error(message);
   }
+  if (method !== "GET") invalidateReads();
   return data as T;
 }
 

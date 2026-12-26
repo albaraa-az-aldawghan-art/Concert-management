@@ -20,7 +20,7 @@ import { getExpenseSettings, updateExpenseSettings } from "@/lib/firestore/expen
 import { getConcerts } from "@/lib/firestore/concerts";
 import { getCostOutgoing } from "@/lib/firestore/costs";
 import { getWarehouseItems } from "@/lib/firestore/warehouse";
-import { getFoodCategories, getAllConcertFood } from "@/lib/firestore/food";
+import { getFoodCategories, getConcertFoodForConcerts } from "@/lib/firestore/food";
 import { normalizeStatus } from "@/lib/concert-status";
 import { riyadhDateString } from "@/lib/event-date";
 import { itemBalance } from "@/lib/recipes";
@@ -174,6 +174,21 @@ export default function ControlCenterPage() {
   const [foodCats, setFoodCats] = useState<FoodCategory[]>([]);
   const [allFood, setAllFood] = useState<ConcertFood[]>([]);
 
+  /* أصناف الأكل تُقرأ لحفلات محددة فقط (6000+ مستند لو قُرئت كلها في كل فتح).
+     الفحص يخص الحفلات الماضية غير المصروفة وحدها، فالنتيجة نفسها بقراءات أقل بكثير. */
+  async function loadHealthData() {
+    const [cons, items, out, wh, food] = await Promise.all([
+      getConcerts(), getCostItems(), getCostOutgoing(), getWarehouseItems(), getFoodCategories(),
+    ]);
+    const now = Date.now();
+    const dispensed = new Set(out.filter((o) => o.concertId).map((o) => o.concertId as string));
+    const candidates = cons
+      .filter((c) => normalizeStatus(c.status) !== "cancelled" && !!c.date?.seconds && c.date.seconds * 1000 < now - 86400000 && !dispensed.has(c.id))
+      .map((c) => c.id);
+    const cFood = await getConcertFoodForConcerts(candidates);
+    return [cons, items, out, wh, food, cFood] as const;
+  }
+
   useEffect(() => {
     if (!canOpen) return;
     let active = true;
@@ -181,9 +196,7 @@ export default function ControlCenterPage() {
       getSystemSettings(),
       canCosts ? getCostSettings() : null,
       canExpenses ? getExpenseSettings() : null,
-      canHealth ? Promise.all([
-        getConcerts(), getCostItems(), getCostOutgoing(), getWarehouseItems(), getFoodCategories(), getAllConcertFood(),
-      ]).catch(() => null) : null,
+      canHealth ? loadHealthData().catch(() => null) : null,
     ]).then(([sys, cs, es, health]) => {
       if (!active) return;
       setFeatures(sys.features);

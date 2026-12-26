@@ -16,6 +16,7 @@ export function NotificationsBell() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const container = useRef<HTMLDivElement>(null);
+  const staleRefresh = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!appUser) return;
@@ -27,12 +28,13 @@ export function NotificationsBell() {
       } catch { if (active) setError("تعذر تحميل الإشعارات"); }
     }
     void refresh();
-    /* كل استطلاع يقرأ حتى 20 إشعاراً + مستندات الصلاحيات من حصة Firestore
-       المجانية؛ كل 30 ثانية كان يستهلك آلاف القراءات في الساعة لكل تبويب. */
+    /* كل استطلاع يقرأ حتى 10 إشعارات + مستندات الصلاحيات من حصة Firestore
+       المجانية؛ لذلك كل 10 دقائق، ويُحدَّث فوراً عند فتح الجرس إن مضت دقيقة. */
     let last = Date.now();
     const run = () => { last = Date.now(); void refresh(); };
-    const timer = setInterval(() => { if (document.visibilityState === "visible") run(); }, 300000);
-    const onFocus = () => { if (Date.now() - last > 120000) run(); };
+    staleRefresh.current = () => { if (Date.now() - last > 60000) run(); };
+    const timer = setInterval(() => { if (document.visibilityState === "visible") run(); }, 600000);
+    const onFocus = () => { if (Date.now() - last > 300000) run(); };
     window.addEventListener("focus", onFocus);
     return () => { active = false; clearInterval(timer); window.removeEventListener("focus", onFocus); };
   }, [appUser?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -52,7 +54,7 @@ export function NotificationsBell() {
   }
 
   return <div ref={container} className="relative shrink-0" dir="rtl">
-    <button type="button" aria-label={`الإشعارات${unread ? `: ${unread} غير مقروء` : ""}`} aria-expanded={open} onClick={() => setOpen(value => !value)} className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#1C2D50] shadow-sm">
+    <button type="button" aria-label={`الإشعارات${unread ? `: ${unread} غير مقروء` : ""}`} aria-expanded={open} onClick={() => { if (!open) staleRefresh.current?.(); setOpen(value => !value); }} className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#1C2D50] shadow-sm">
       <Bell size={18}/>{unread > 0 && <span className="absolute -left-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold text-white" dir="ltr">{unread}</span>}
     </button>
     {open && <div className="absolute left-0 top-12 z-50 w-[min(88vw,360px)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">

@@ -124,8 +124,9 @@ export default function RoleEditorPage() {
       showToast("حُفظت الصلاحيات");
       setInitial(JSON.stringify(perms) + "|" + name.trim());
       load();
-    } catch {
-      showToast("حدث خطأ أثناء الحفظ", "error");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.trim() : "";
+      showToast(detail ? `تعذّر الحفظ: ${detail}` : "حدث خطأ أثناء الحفظ", "error");
     } finally {
       setSaving(false);
     }

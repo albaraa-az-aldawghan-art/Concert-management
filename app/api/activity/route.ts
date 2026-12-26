@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     const caller = await requireCaller(req);
     const body = await req.json();
     if (!Array.isArray(body.events) || body.events.length < 1 || body.events.length > 30) throw new ApiError("قائمة النشاطات غير صحيحة");
-    const actor = (await caller.db.collection("users").doc(caller.uid).get()).data()!;
+    const actor = caller.profile;
     const pending: { ref: DocumentReference; data: DocumentData }[] = [];
     for (const event of body.events) {
       const action = str(event.action, "الإجراء", { max: 160 });

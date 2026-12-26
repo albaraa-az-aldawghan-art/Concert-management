@@ -34,6 +34,8 @@ export interface Caller {
   /** هل يفتح هذه الصفحة أصلاً؟ العرض وحده يكفي — لا تلزم ميزة */
   can: (page: PermissionPage) => boolean;
   isAdmin: boolean;
+  /** بيانات حساب المستخدم كما قُرئت في التحقق — لا حاجة لقراءتها مرة ثانية */
+  profile: { name?: string; email?: string };
 }
 
 /** الرمز يُقرأ من ترويسة Authorization، ويُقبل من الجسم للمسارات القديمة */
@@ -112,7 +114,8 @@ export async function requireCaller(
     });
     context.ref = ref;
   }
-  return { uid, role: user.role, db, feat, can, isAdmin };
+  const profile = userSnap.data() as { name?: string; email?: string };
+  return { uid, role: user.role, db, feat, can, isAdmin, profile };
 }
 
 /** يرمي إن لم يملك المستخدم الميزة — الرسالة تذكر ما ينقصه */

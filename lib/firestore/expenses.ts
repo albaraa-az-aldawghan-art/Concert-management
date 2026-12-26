@@ -16,6 +16,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { ConcertExpense, ExpenseSettings, ExpenseType, ExpenseKind } from "@/types";
+import { cachedRead, invalidateReads } from "@/lib/read-cache";
 
 /* ═══════════════════════════════════════════════════════════════
    فواتير مصروفات الحفلة.
@@ -51,7 +52,11 @@ export async function updateExpenseSettings(data: ExpenseSettings): Promise<void
   await api.put("/api/settings/expenses", data);
 }
 
-export async function getAllExpenses(): Promise<ConcertExpense[]> {
+export function getAllExpenses(): Promise<ConcertExpense[]> {
+  return cachedRead("allExpenses", fetchAllExpenses);
+}
+
+async function fetchAllExpenses(): Promise<ConcertExpense[]> {
   const snap = await getDocs(collection(db, "concert_expenses"));
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as ConcertExpense))
@@ -85,6 +90,7 @@ export async function recalcConcertExpenses(concertId: string): Promise<void> {
     laborCost: labor > 0 ? labor : null,
     otherExpensesCost: other > 0 ? other : null,
   });
+  invalidateReads();
 }
 
 export async function addConcertExpense(

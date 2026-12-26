@@ -19,7 +19,7 @@ const STATUS_LABEL: Record<string, string> = { planned: "غير مؤكدة", con
 const statusLabel = (status: string) => STATUS_LABEL[status] ?? status;
 
 export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, excludedUnspecified, onSelectCustomer, headline }: {
-  /** جملة تلخّص الجواب، مثل: «الموظف س: ٣ حفلات، ٣٢٠ شخصاً من .. إلى ..» */
+  /** جملة تلخّص الجواب، مثل: «الموظف س: 3 حفلات، 320 شخصاً من .. إلى ..» */
   headline?: string;
   insights: ConcertInsights;
   access: CustomerAccess;

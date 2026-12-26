@@ -18,6 +18,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { Concert, ConcertItem, ConcertPayment, ConcertLog } from "@/types";
+import { cachedRead, invalidateReads } from "@/lib/read-cache";
 
 export async function createConcert(
   data: Omit<Concert, "id" | "concertNumber" | "createdAt" | "deliveryApproved" | "deliveryApprovedBy" | "deliveryApprovedAt" | "returnApproved" | "returnApprovedBy" | "returnApprovedAt" | "supervisorDeliveredToWarehouse" | "supervisorDeliveredToWarehouseAt" | "warehouseReturnConfirmed" | "warehouseReturnConfirmedBy" | "warehouseReturnConfirmedAt" | "isPaid" | "paidAt" | "paidBy"> & {
@@ -33,7 +34,11 @@ export async function createConcert(
   return { id, ...snap.data() } as Concert;
 }
 
-export async function getConcerts(): Promise<Concert[]> {
+export function getConcerts(): Promise<Concert[]> {
+  return cachedRead("concerts", fetchConcerts);
+}
+
+async function fetchConcerts(): Promise<Concert[]> {
   const snap = await getDocs(concertsListQuery());
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Concert));
 }
@@ -134,6 +139,7 @@ export async function undoWarehouseReturn(concertId: string) {
 
 export async function updateDeposit(concertId: string, newDeposit: number) {
   await updateDoc(doc(db, "concerts", concertId), { deposit: newDeposit });
+  invalidateReads();
 }
 
 export async function markConcertAsPaid(concertId: string, uid: string) {

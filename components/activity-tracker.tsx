@@ -47,12 +47,12 @@ export function ActivityTracker() {
       const label = control.getAttribute("data-activity-label") || control.getAttribute("aria-label") || control.getAttribute("title") ||
         (control.tagName === "INPUT" ? "تغيير اختيار" : control.textContent?.trim()) || "زر بدون عنوان";
       queue.push({ id: crypto.randomUUID(), action: `ضغط: ${label.replace(/\s+/g, " ").slice(0, 100)} — ${pageLabel()}`.slice(0, 160), path: window.location.pathname, uid: user.uid });
-      void flush();
+      if (queue.length >= 20) void flush();
     }
     function navigation() {
       if (!uid) return;
       queue.push({ id: crypto.randomUUID(), action: `فتح صفحة — ${pageLabel()}`, path: window.location.pathname, uid });
-      void flush();
+      if (queue.length >= 20) void flush();
     }
     function change(event: Event) {
       const user = auth.currentUser;
@@ -60,15 +60,15 @@ export function ActivityTracker() {
       if (!user || !(target instanceof Element) || !target.matches("select, input[type='file'], input[type='radio']") || target.closest("[data-no-activity]")) return;
       const label = target.matches("input[type='file']") ? "اختيار ملف" : "تغيير اختيار";
       queue.push({ id: crypto.randomUUID(), action: `${label} — ${pageLabel()}`, path: window.location.pathname, uid: user.uid });
-      void flush();
+      if (queue.length >= 20) void flush();
     }
     function print() {
       const user = auth.currentUser;
       if (!user) return;
       queue.push({ id: crypto.randomUUID(), action: `طباعة — ${pageLabel()}`, path: window.location.pathname, uid: user.uid });
-      void flush();
+      if (queue.length >= 20) void flush();
     }
-    const timer = window.setInterval(() => void flush(), 3000);
+    const timer = window.setInterval(() => void flush(), 30000);
     const hide = () => { if (document.visibilityState === "hidden") void flush(); };
     document.addEventListener("click", record, true);
     document.addEventListener("visibilitychange", hide);
