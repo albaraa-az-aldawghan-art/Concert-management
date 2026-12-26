@@ -13,20 +13,17 @@ $runner = Join-Path $PSScriptRoot 'run.ps1'
 $powershell = Join-Path $PSHOME 'powershell.exe'
 $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $runner + '"'
 $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $PSScriptRoot
-$trigger = New-ScheduledTaskTrigger -Weekly -WeeksInterval 1 -DaysOfWeek Sunday -At '12:00'
-$triggers = @($trigger)
-if ($AllowPendingFirstBackup -and $status.status -eq 'failed') {
-  $firstAttempt = (Get-Date).Date.AddDays(1).AddHours(12)
-  $triggers += New-ScheduledTaskTrigger -Once -At $firstAttempt
-}
-$options = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
+$trigger = New-ScheduledTaskTrigger -Daily -At '07:00'
+$options = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 170) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-$task = New-ScheduledTask -Action $action -Trigger $triggers -Settings $options -Principal $principal -Description 'Encrypted weekly Concert management backup. Sunday 12:00 Riyadh. Keeps 4 verified snapshots. Current Windows user must be logged in; network and repository dependencies are required. Initial backup may be pending quota reset; see last-status.json.'
-Register-ScheduledTask -TaskName 'Concert Management - Weekly Backup' -InputObject $task -Force | Out-Null
-$registered = Get-ScheduledTask -TaskName 'Concert Management - Weekly Backup'
-$info = Get-ScheduledTaskInfo -TaskName $registered.TaskName
+$name = 'Concert Management - Weekly Backup'
+$task = New-ScheduledTask -Action $action -Trigger $trigger -Settings $options -Principal $principal -Description 'Riyadh 07:00-09:50. Local files only. Monday adds source. No Firebase reads. Requires logged-in Windows user. Check Concert-Backups/last-status.json.'
+Register-ScheduledTask -TaskName $name -InputObject $task -Force | Out-Null
+$registered = Get-ScheduledTask -TaskName $name
+$info = Get-ScheduledTaskInfo -TaskName $name
 $settingsPath = Join-Path $backupRoot 'settings.json'
 $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
-$settings.time = '12:00'
+$settings.time = '07:00'
+$settings.day = 'Monday'
 [IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-[pscustomobject]@{TaskName=$registered.TaskName;State=$registered.State;NextRunTime=$info.NextRunTime;RunWhenMissed=$registered.Settings.StartWhenAvailable;User=$registered.Principal.UserId;LogonType=$registered.Principal.LogonType} | ConvertTo-Json -Compress
+[pscustomobject]@{State=$registered.State;NextRunTime=$info.NextRunTime.ToString('s');Trigger=$registered.Triggers[0].StartBoundary;EveryDays=$registered.Triggers[0].DaysInterval} | ConvertTo-Json

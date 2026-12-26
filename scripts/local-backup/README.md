@@ -1,4 +1,4 @@
-# Local weekly backups
+﻿# Local daily and weekly backups
 
 This Windows-only tool is separate from the web application. It never writes to the production database and does not require Firebase managed-backup billing.
 
@@ -6,8 +6,11 @@ This Windows-only tool is separate from the web application. It never writes to 
 
 `%USERPROFILE%\Documents\Concert-Backups` (the actual Windows Documents folder is resolved, including redirection).
 
-- Sunday at 12:00 in the Windows Riyadh time zone, after the daily free quota normally resets.
-- Retain the latest four successfully authenticated, structurally verified archives.
+- Every day at 07:00 Riyadh. Late starts are allowed only before 09:50. Work stops at 09:50. The existing task name remains Concert Management - Weekly Backup.
+- Scheduled runs and run are offline. Daily archives include configuration, rules and backup tools. Monday adds the committed source. Keep 7 local-daily and 4 local-weekly. Neither contains operational data, Auth or external assets. The manual-firebase command is separate and consumes production quota. Only use it after assessing the impact on restaurant operations.
+- For manual Firebase runs only, Monday attempts full coverage as described below. Keep four verified archives in weekly. On other days keep seven verified partial archives in daily-partial. Inspect each folder's last-success.json independently.
+- Daily archives capture Auth and selected Firestore data, capped at 1,500 documents. Vouchers and material requests have priority, then a sixth of sorted root collections in rotation Tuesday through Sunday. Pages share the budget. Daily archives omit assets, code and configuration. Never merge these as a consistent full snapshot or infer deletions from missing documents.
+- Monitoring uses the signed-in Firebase CLI installed under APPDATA. Missing metrics or 45,000+ reads since Pacific midnight block the run. The 5,000-read reserve and estimated discovery overhead cannot guarantee available quota. The Monday run also fails if its document budget is insufficient.
 - Task runs as the current Windows user, with an interactive logon token, without storing their Windows password. That user must be logged in (the screen can be locked), the computer must be on, and the network must be available. Missed triggers run when Windows Task Scheduler can run them.
 - The Node executable, this repository, and its installed dependencies must remain available. Moving/removing the project requires reinstalling the task.
 - There is no cloud/off-site copy and no guarantee of recovery after loss of this PC.
@@ -20,14 +23,14 @@ node scripts/local-backup/backup.mjs run
 node scripts/local-backup/backup.mjs self-test
 node scripts/local-backup/backup.mjs verify 'C:\full\path\snapshot.cbackup'
 powershell -NoProfile -File scripts/local-backup/install-task.ps1
-node --test scripts/local-backup/core.test.mjs
+node --test scripts/local-backup/core.test.mjs scripts/local-backup/schedule.test.mjs
 ```
 
-If the initial database read is blocked by an exhausted quota, run the local self-test and install with `-AllowPendingFirstBackup`. This explicitly permits a pending first production backup and adds one attempt at noon the following day. It does not claim a successful production backup. A failed production attempt stays visible in `last-status.json` until a later success.
+If the first archive is pending, run the local self-test and install with `-AllowPendingFirstBackup`. Check last-status.json after each run and compare timestamps. Interrupted runs may leave .partial files. Only use verified archives.
 
 Never print `.env.local`, decrypted credentials, or authentication hashes in logs.
 
-## Contents
+## Manual Firebase Monday contents
 
 - Firestore documents in every discovered collection and subcollection, including subcollections under deleted parent documents. All Firestore reads share a fixed `readTime` to avoid mixing financial updates made during the run. Original protobuf JSON values retain int64 strings, timestamp precision, map/array types, references, binary values, and geographical values.
 - Firebase Authentication account records, with password hashes if the current service account can read them. Project authentication configuration is included when permitted. A warning is recorded if hashes or hash parameters are unavailable; those accounts may require password reset after recovery.

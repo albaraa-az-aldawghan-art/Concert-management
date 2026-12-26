@@ -1,5 +1,9 @@
 param([ValidateSet('run','self-test')][string]$Mode = 'run')
 $ErrorActionPreference = 'Stop'
+if ($Mode -eq 'run') {
+  $now = Get-Date
+  if ($now.Hour -lt 7 -or $now -ge $now.Date.AddHours(9).AddMinutes(50)) { exit 0 }
+}
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $backupRoot = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Concert-Backups'
 $nodePath = 'C:\Program Files\nodejs\node.exe'
