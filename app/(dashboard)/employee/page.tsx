@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
-import { getConcertsByEmployee, getConcertItems } from "@/lib/firestore/concerts";
+import { getConcertsByEmployee, getAllConcertItems } from "@/lib/firestore/concerts";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import { Concert, ConcertItem } from "@/types";
@@ -22,10 +22,14 @@ export default function EmployeeDashboard() {
     async function load() {
       const cs = await getConcertsByEmployee(appUser!.uid);
       setConcerts(cs);
+      // مواد كل الحفلات قراءة واحدة صغيرة، بالترتيب نفسه: حفلة بعد حفلة
+      const byConcert = new Map<string, ConcertItem[]>();
+      for (const item of await getAllConcertItems()) {
+        byConcert.set(item.concertId, [...(byConcert.get(item.concertId) ?? []), item]);
+      }
       const allItems: ConcertItem[] = [];
       for (const c of cs) {
-        const items = await getConcertItems(c.id);
-        const mine = items.filter((i) => i.assignedToEmployeeId === appUser!.uid);
+        const mine = (byConcert.get(c.id) ?? []).filter((i) => i.assignedToEmployeeId === appUser!.uid);
         allItems.push(...mine);
       }
       setMyItems(allItems);

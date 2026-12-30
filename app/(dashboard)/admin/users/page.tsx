@@ -18,6 +18,7 @@ import { PERMISSION_PAGES, normalizedFeatures, BUILT_IN_ROLE_IDS, roleDocIdFor }
 import { getLastSignIn, daysSince, sinceLabel, isIdle } from "@/lib/firestore/staff";
 import { useSystem } from "@/contexts/SystemContext";
 import { formatDate } from "@/lib/utils";
+import { liveFetch } from "@/lib/api";
 import {
   Plus, Trash2, Users, Pencil, Shield, Eye, Settings2, ShieldCheck, Lock,
 } from "lucide-react";
@@ -171,7 +172,7 @@ export default function StaffPage() {
       /* الإنشاء على الخادم بـ Admin SDK: يُبقي جلسة المدير كما هي،
          ولا يترك حساب مصادقة يتيماً إن فشلت خطوة */
       const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch("/api/admin/create-user", {
+      const res = await liveFetch("/api/admin/create-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -216,7 +217,7 @@ export default function StaffPage() {
     setSaving(true);
     try {
       const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch("/api/admin/update-user", {
+      const res = await liveFetch("/api/admin/update-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -252,7 +253,7 @@ export default function StaffPage() {
     try {
       /* الحذف على الخادم يزيل حساب المصادقة أيضاً فيعود البريد قابلاً للاستخدام */
       const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch("/api/admin/delete-user", {
+      const res = await liveFetch("/api/admin/delete-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetUid: deleteTarget.uid, callerIdToken: idToken }),

@@ -3,14 +3,16 @@
    الحصة المجانية 50,000 قراءة يومياً، فهذا الملف يحكمه ثلاثة قيود:
    ١. لا تُقرأ مجموعة لا يحتاجها قسم مسموح للمستخدم.
    ٢. كل استعلام مقيَّد بالفترة المختارة، لا مجموعة كاملة (عدا العقود
-      والأصناف وهما صغيرتان).
+      والأصناف وهما صغيرتان). ونتيجته تبقى في كاش الخادم (lib/server/shared-reads.ts)
+      ما دامت مجموعتها لم تُكتب.
    ٣. النتيجة تُحفظ في ذاكرة الخادم عشر دقائق ويشاركها كل من له الصلاحيات
       نفسها، فعشرة مستخدمين يفتحون اللوحة = قراءة واحدة. */
 
-import { Timestamp, type Firestore, type Query } from "firebase-admin/firestore";
+import { Timestamp, type DocumentData, type Firestore, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import type { AnalyticsRange, AnalyticsResponse, AnalyticsSectionKey, DepartmentKey } from "@/lib/analytics-types";
 import { ApiError } from "@/lib/server/guard";
 import { computeAnalytics, type AnalyticsPlan, type RawAnalyticsData } from "@/lib/server/analytics-core";
+import { sharedCollection, sharedQuery } from "@/lib/server/shared-reads";
 
 type Doc = Record<string, unknown> & { id: string };
 
@@ -35,10 +37,35 @@ export function parseRange(from: string | null, to: string | null, today: string
   return range;
 }
 
-async function fetchAll(query: Query): Promise<Doc[]> {
-  const snap = await query.limit(MAX_DOCS + 1).get();
-  if (snap.size > MAX_DOCS) throw new ApiError("بيانات الفترة كبيرة جداً للتحليل؛ اختر فترة أقصر");
-  return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+function toDocs(docs: readonly QueryDocumentSnapshot<DocumentData>[]): Doc[] {
+  if (docs.length > MAX_DOCS) throw new ApiError("بيانات الفترة كبيرة جداً للتحليل؛ اختر فترة أقصر");
+  return docs.map((d) => ({ ...d.data(), id: d.id }));
+}
+
+/** المجموعة كاملة — كما كان db.collection(name).limit(MAX_DOCS + 1).get() */
+async function fetchCollection(db: Firestore, collection: string): Promise<Doc[]> {
+  return toDocs((await sharedCollection(db, collection)).docs);
+}
+
+/** استعلام الفترة نفسه (where >= و <= أو <) — يُقرأ من Firestore ويُحفظ حتى تُكتب مجموعته */
+async function fetchRange(db: Firestore, collection: string, field: string, from: string | Timestamp, to: string | Timestamp, toInclusive: boolean): Promise<Doc[]> {
+  const bound = (value: string | Timestamp) => (value instanceof Timestamp ? `t${value.toMillis()}` : `s${value}`);
+  const key = `analytics:${collection}:${field}:${bound(from)}:${toInclusive ? "<=" : "<"}${bound(to)}`;
+  const snap = await sharedQuery(db, key, collection, (d) =>
+    d.collection(collection).where(field, ">=", from).where(field, toInclusive ? "<=" : "<", to).limit(MAX_DOCS + 1));
+  return toDocs(snap.docs);
+}
+
+/** مثل select(...fields): الحقول المطلوبة الموجودة في المستند فقط */
+async function fetchFields(db: Firestore, collection: string, fields: readonly string[]): Promise<Doc[]> {
+  const docs = (await sharedCollection(db, collection)).docs;
+  if (docs.length > MAX_DOCS) throw new ApiError("بيانات الفترة كبيرة جداً للتحليل؛ اختر فترة أقصر");
+  return docs.map((d) => {
+    const data = d.data();
+    const picked: Record<string, unknown> = {};
+    for (const field of fields) if (Object.prototype.hasOwnProperty.call(data, field)) picked[field] = data[field];
+    return { ...picked, id: d.id };
+  });
 }
 
 export interface Needs {
@@ -71,22 +98,21 @@ export async function loadRaw(db: Firestore, need: Needs, range: AnalyticsRange)
   // تكاليف الحفلة تُصرف قبلها وبعدها بقليل، فتُوسَّع نافذة المنصرف والمصروفات
   const wFrom = need.economics ? iso(parse(from) - WIDEN_DAYS * DAY) : from;
   const wTo = need.economics ? iso(parse(to) + WIDEN_DAYS * DAY) : to;
-  const between = (collection: string, field: string, a: string, b: string) =>
-    db.collection(collection).where(field, ">=", a).where(field, "<=", b);
+  const between = (collection: string, field: string, a: string, b: string) => fetchRange(db, collection, field, a, b, true);
 
   const [concerts, payments, outgoing, concertExpenses, incoming, damage, contractDays, contracts, costItems, vouchers, settings] = await Promise.all([
-    need.concerts ? fetchAll(db.collection("concerts")
-      .where("date", ">=", Timestamp.fromDate(new Date(from + "T00:00:00+03:00")))
-      .where("date", "<", Timestamp.fromDate(new Date(parse(to) + DAY - 3 * 3600000)))) : [],
-    need.payments ? fetchAll(between("concert_payments", "date", from, to)) : [],
-    need.outgoing ? fetchAll(between("cost_outgoing", "dispenseDate", wFrom, wTo)) : [],
-    need.concertExpenses ? fetchAll(between("concert_expenses", "invoiceDate", wFrom, wTo)) : [],
-    need.incoming ? fetchAll(between("cost_incoming", "invoiceDate", from, to)) : [],
-    need.damage ? fetchAll(between("cost_damage", "damageDate", from, to)) : [],
-    need.contracts ? fetchAll(between("contract_days", "date", from, to)) : [],
-    need.contracts ? fetchAll(db.collection("contracts")) : [],
-    need.costItems ? fetchAll(db.collection("cost_items").select("name", "unit", "totalIn", "totalOut", "totalInValue", "minimumStock")) : [],
-    need.vouchers ? fetchAll(between("expense_vouchers", "date", from, to)) : [],
+    need.concerts ? fetchRange(db, "concerts", "date",
+      Timestamp.fromDate(new Date(from + "T00:00:00+03:00")),
+      Timestamp.fromDate(new Date(parse(to) + DAY - 3 * 3600000)), false) : [],
+    need.payments ? between("concert_payments", "date", from, to) : [],
+    need.outgoing ? between("cost_outgoing", "dispenseDate", wFrom, wTo) : [],
+    need.concertExpenses ? between("concert_expenses", "invoiceDate", wFrom, wTo) : [],
+    need.incoming ? between("cost_incoming", "invoiceDate", from, to) : [],
+    need.damage ? between("cost_damage", "damageDate", from, to) : [],
+    need.contracts ? between("contract_days", "date", from, to) : [],
+    need.contracts ? fetchCollection(db, "contracts") : [],
+    need.costItems ? fetchFields(db, "cost_items", ["name", "unit", "totalIn", "totalOut", "totalInValue", "minimumStock"]) : [],
+    need.vouchers ? between("expense_vouchers", "date", from, to) : [],
     need.concerts ? db.collection("settings").doc("global").get() : null,
   ]);
   const vat = Number(settings?.data()?.vatRate);

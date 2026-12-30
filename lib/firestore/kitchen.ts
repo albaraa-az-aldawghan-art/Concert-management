@@ -1,7 +1,21 @@
-import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { collection, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { Concert, KitchenOrder } from "@/types";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
+
+/* طلبات المطبخ والموارد حية (lib/live-store.ts): نفس القراءة والترتيب، والتعديلات وحدها
+   تصل بعد أول قراءة. */
+function ordersOf(collectionPath: "kitchen_orders" | "warehouse_orders"): Promise<KitchenOrder[]> {
+  return liveDocs(`${collectionPath}:all`, collectionPath, () => collection(db, collectionPath), (docs) => docs
+    .map((d) => ({ id: d.id, ...d.data() } as KitchenOrder))
+    .sort((a, b) => (b.sentAt?.seconds ?? 0) - (a.sentAt?.seconds ?? 0)));
+}
+
+function orderOf(collectionPath: "kitchen_orders" | "warehouse_orders", concertId: string): Promise<KitchenOrder | null> {
+  return liveDoc(`${collectionPath}:${concertId}`, collectionPath, () => doc(db, collectionPath, concertId),
+    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as KitchenOrder) : null));
+}
 
 // One kitchen order per concert — the doc id IS the concert id, so resending
 // simply refreshes the same order (and resets it to "sent" for re-confirmation).
@@ -9,17 +23,12 @@ export async function sendConcertToKitchen(concert: Concert, note?: string | nul
   await api.post("/api/orders/kitchen", { action: "send", concertId: concert.id, note: note ?? null });
 }
 
-export async function getKitchenOrders(): Promise<KitchenOrder[]> {
-  const snap = await getDocs(collection(db, "kitchen_orders"));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as KitchenOrder))
-    .sort((a, b) => (b.sentAt?.seconds ?? 0) - (a.sentAt?.seconds ?? 0));
+export function getKitchenOrders(): Promise<KitchenOrder[]> {
+  return ordersOf("kitchen_orders");
 }
 
-export async function getKitchenOrderByConcert(concertId: string): Promise<KitchenOrder | null> {
-  const snap = await getDoc(doc(db, "kitchen_orders", concertId));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as KitchenOrder;
+export function getKitchenOrderByConcert(concertId: string): Promise<KitchenOrder | null> {
+  return orderOf("kitchen_orders", concertId);
 }
 
 export async function confirmKitchenOrder(orderId: string): Promise<void> {
@@ -32,17 +41,12 @@ export async function sendConcertToWarehouse(concert: Concert, note?: string | n
   await api.post("/api/orders/warehouse", { action: "send", concertId: concert.id, note: note ?? null });
 }
 
-export async function getWarehouseOrders(): Promise<KitchenOrder[]> {
-  const snap = await getDocs(collection(db, "warehouse_orders"));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as KitchenOrder))
-    .sort((a, b) => (b.sentAt?.seconds ?? 0) - (a.sentAt?.seconds ?? 0));
+export function getWarehouseOrders(): Promise<KitchenOrder[]> {
+  return ordersOf("warehouse_orders");
 }
 
-export async function getWarehouseOrderByConcert(concertId: string): Promise<KitchenOrder | null> {
-  const snap = await getDoc(doc(db, "warehouse_orders", concertId));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as KitchenOrder;
+export function getWarehouseOrderByConcert(concertId: string): Promise<KitchenOrder | null> {
+  return orderOf("warehouse_orders", concertId);
 }
 
 export async function confirmWarehouseOrder(orderId: string): Promise<void> {

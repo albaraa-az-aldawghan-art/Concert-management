@@ -77,13 +77,22 @@ export async function POST(req: NextRequest) {
         createdAt: FieldValue.serverTimestamp(),
       } });
     }
-    await caller.db.runTransaction(async (tx) => {
-      const unique = [...new Map(pending.map((entry) => [entry.ref.id, entry])).values()];
-      const snapshots = await tx.getAll(...unique.map((entry) => entry.ref));
-      unique.forEach((entry, index) => {
-        if (!snapshots[index].exists) tx.create(entry.ref, entry.data);
+    const unique = [...new Map(pending.map((entry) => [entry.ref.id, entry])).values()];
+    // المعتاد أن كل المعرّفات جديدة: إنشاء مباشر بلا قراءة. إن أعاد المتصفح إرسال حدث سبق
+    // حفظه فشلت الدفعة كلها (ALREADY_EXISTS) ولم يُكتب شيء، فتُنشئ المعاملة الناقص وحده.
+    try {
+      const batch = caller.db.batch();
+      for (const entry of unique) batch.create(entry.ref, entry.data);
+      await batch.commit();
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== 6) throw error;
+      await caller.db.runTransaction(async (tx) => {
+        const snapshots = await tx.getAll(...unique.map((entry) => entry.ref));
+        unique.forEach((entry, index) => {
+          if (!snapshots[index].exists) tx.create(entry.ref, entry.data);
+        });
       });
-    });
+    }
     return { ok: true };
   });
 }

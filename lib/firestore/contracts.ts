@@ -5,29 +5,30 @@ import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { Contract, ContractPayment, ContractTerm } from "@/types";
 import type { ContractOperatingSummary } from "@/lib/contract-operating-summary";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
-export async function getContracts(): Promise<Contract[]> {
-  const snap = await getDocs(collection(db, "contracts"));
-  return snap.docs
+/* التعاقدات حية (lib/live-store.ts): نفس القراءات والترتيب، تُقرأ مرة واحدة */
+export function getContracts(): Promise<Contract[]> {
+  return liveDocs("contracts:all", "contracts", () => collection(db, "contracts"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as Contract))
-    .sort((a, b) => (b.contractNumber ?? 0) - (a.contractNumber ?? 0));
+    .sort((a, b) => (b.contractNumber ?? 0) - (a.contractNumber ?? 0)));
 }
 
 export const getContractOperatingSummaries = () =>
   api.get<Record<string, ContractOperatingSummary>>("/api/contracts/summary");
 
-export async function getContractById(id: string): Promise<Contract | null> {
-  const snap = await getDoc(doc(db, "contracts", id));
-  return snap.exists() ? ({ id: snap.id, ...snap.data() } as Contract) : null;
+export function getContractById(id: string): Promise<Contract | null> {
+  return liveDoc(`contract:${id}`, "contracts", () => doc(db, "contracts", id),
+    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as Contract) : null));
 }
 
-export async function getContractPayments(contractId: string): Promise<ContractPayment[]> {
-  const snap = await getDocs(
-    query(collection(db, "contract_payments"), where("contractId", "==", contractId))
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as ContractPayment))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+export function getContractPayments(contractId: string): Promise<ContractPayment[]> {
+  return liveDocs(`contract_payments:${contractId}`, "contract_payments",
+    () => query(collection(db, "contract_payments"), where("contractId", "==", contractId)),
+    (docs) => docs
+      .map((d) => ({ id: d.id, ...d.data() } as ContractPayment))
+      .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds),
+    { filtered: true, belongs: (data) => data.contractId === contractId });
 }
 
 export interface ContractDraft {

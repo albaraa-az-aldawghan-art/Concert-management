@@ -5,7 +5,7 @@ import { useFilteredPage } from "@/lib/use-filtered-page";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
-import { getConcertsByEmployee, getConcerts, getConcertItems } from "@/lib/firestore/concerts";
+import { getConcertsByEmployee, getConcerts, getAllConcertItems } from "@/lib/firestore/concerts";
 import { getConcertFood } from "@/lib/firestore/food";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
@@ -20,7 +20,6 @@ const PAGE_SIZE = 10;
 interface ConcertSummary {
   concert: Concert;
   materialsCount: number;
-  foodCount: number;
 }
 
 // Employees are pure VIEWERS: a grid of concert cards; clicking one opens an
@@ -29,6 +28,9 @@ export default function EmployeeAssignmentsPage() {
   const { appUser, can, feat } = useAuth();
   const { showToast } = useToast();
   const [summaries, setSummaries] = useState<ConcertSummary[]>([]);
+  /* مجموع كميات الأكل لكل حفلة — يُحسب للبطاقات المعروضة وحدها (عشر في الصفحة) بدل قراءة
+     أكل كل الحفلات عند الفتح؛ الرقم نفسه، ويبقى محفوظاً عند الرجوع للصفحة */
+  const [foodCounts, setFoodCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [dateF, setDateF] = useState<DateFilterState>(emptyDateFilter);
@@ -46,24 +48,16 @@ export default function EmployeeAssignmentsPage() {
     async function load() {
       if (!appUser) return;
       setLoading(true);
+      setFoodCounts({});
       try {
-        const concerts = isAdmin
-          ? await getConcerts()
-          : await getConcertsByEmployee(appUser.uid);
-        const data = await Promise.all(
-          concerts.map(async (concert) => {
-            const [items, food] = await Promise.all([
-              getConcertItems(concert.id).catch(() => []),
-              getConcertFood(concert.id).catch(() => []),
-            ]);
-            return {
-              concert,
-              materialsCount: items.reduce((s, i) => s + (i.count ?? 0), 0),
-              foodCount: food.reduce((s, f) => s + (f.quantity ?? 0), 0),
-            };
-          })
-        );
-        setSummaries(data);
+        // مواد كل الحفلات قراءة واحدة صغيرة تُجمَّع بالحفلة، بدل استعلام لكل حفلة
+        const [concerts, items] = await Promise.all([
+          isAdmin ? getConcerts() : getConcertsByEmployee(appUser.uid),
+          getAllConcertItems().catch(() => []),
+        ]);
+        const materials = new Map<string, number>();
+        for (const item of items) materials.set(item.concertId, (materials.get(item.concertId) ?? 0) + (item.count ?? 0));
+        setSummaries(concerts.map((concert) => ({ concert, materialsCount: materials.get(concert.id) ?? 0 })));
       } catch {
         showToast("حدث خطأ أثناء تحميل البيانات", "error");
       } finally {
@@ -73,14 +67,6 @@ export default function EmployeeAssignmentsPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appUser]);
-
-  if (loading) {
-    return <LoadingState label="جارٍ تحميل حفلات الموظفين..." />;
-  }
-
-  if (appUser && !pageAllowed) {
-    return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
-  }
 
   const todayStr = tsToDateStr({ toDate: () => new Date() });
   const q = search.trim().toLowerCase();
@@ -101,6 +87,26 @@ export default function EmployeeAssignmentsPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const missingFood = paginated.map(({ concert }) => concert.id).filter((id) => !(id in foodCounts));
+  const missingKey = missingFood.join(",");
+
+  useEffect(() => {
+    if (!missingKey) return;
+    let active = true;
+    Promise.all(missingKey.split(",").map((id) => getConcertFood(id)
+      .then((food) => [id, food.reduce((s, f) => s + (f.quantity ?? 0), 0)] as const)
+      .catch(() => [id, 0] as const)))
+      .then((rows) => { if (active) setFoodCounts((prev) => ({ ...prev, ...Object.fromEntries(rows) })); });
+    return () => { active = false; };
+  }, [missingKey]);
+
+  if (loading) {
+    return <LoadingState label="جارٍ تحميل حفلات الموظفين..." />;
+  }
+
+  if (appUser && !pageAllowed) {
+    return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
+  }
 
   return (
     <PageShell>
@@ -142,7 +148,7 @@ export default function EmployeeAssignmentsPage() {
       ) : (
         <>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-          {paginated.map(({ concert, materialsCount, foodCount }) => (
+          {paginated.map(({ concert, materialsCount }) => (
             <Link key={concert.id} href={`/employee/assignments/${concert.id}`}>
               <Card className="hover:shadow-md hover:border-[#D4DCE8] transition-all cursor-pointer h-full">
                 <div className="flex items-start justify-between gap-2 mb-3">
@@ -183,7 +189,7 @@ export default function EmployeeAssignmentsPage() {
                       <Package size={11} /> {materialsCount} مادة
                     </span>
                     <span className="inline-flex items-center gap-1 bg-orange-50 text-orange-700 text-[11px] px-2 py-0.5 rounded-full font-semibold tabular-nums-auto">
-                      <UtensilsCrossed size={11} /> {foodCount} صنف
+                      <UtensilsCrossed size={11} /> {foodCounts[concert.id] ?? "…"} صنف
                     </span>
                   </div>
                   <ChevronLeft size={16} className="text-slate-300" />

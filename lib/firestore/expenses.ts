@@ -16,7 +16,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { ConcertExpense, ExpenseSettings, ExpenseType, ExpenseKind } from "@/types";
-import { cachedRead, invalidateReads } from "@/lib/read-cache";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 /* ═══════════════════════════════════════════════════════════════
    فواتير مصروفات الحفلة.
@@ -36,42 +36,40 @@ const DEFAULT_TYPES: ExpenseType[] = [
 
 /** إعدادات أنواع المصروفات — مستند مستقل عمداً: حفظ إعدادات التكاليف
  *  يستبدل مستندها كاملاً، فوضعها معه يعني محو أحدهما للآخر. */
-export async function getExpenseSettings(): Promise<ExpenseSettings> {
-  const ref = doc(db, "expense_settings", "config");
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    const seed: ExpenseSettings = { types: DEFAULT_TYPES };
+export function getExpenseSettings(): Promise<ExpenseSettings> {
+  // مستند حي (lib/live-store.ts): يُقرأ مرة واحدة ثم تصل تعديلاته وحدها
+  return liveDoc("expense_settings:config", "expense_settings", () => doc(db, "expense_settings", "config"), (snap) => {
+    if (!snap.exists()) {
+      const seed: ExpenseSettings = { types: DEFAULT_TYPES };
 
-    return seed;
-  }
-  const data = snap.data() as Partial<ExpenseSettings>;
-  return { types: data.types?.length ? data.types : DEFAULT_TYPES };
+      return seed;
+    }
+    const data = snap.data() as Partial<ExpenseSettings>;
+    return { types: data.types?.length ? data.types : DEFAULT_TYPES };
+  });
 }
 
 export async function updateExpenseSettings(data: ExpenseSettings): Promise<void> {
   await api.put("/api/settings/expenses", data);
 }
 
+/* نسخة حية (lib/live-store.ts) بنفس الاستعلام والتصفية والترتيب السابقة */
 export function getAllExpenses(): Promise<ConcertExpense[]> {
-  return cachedRead("allExpenses", fetchAllExpenses);
-}
-
-async function fetchAllExpenses(): Promise<ConcertExpense[]> {
-  const snap = await getDocs(collection(db, "concert_expenses"));
-  return snap.docs
+  return liveDocs("allExpenses", "concert_expenses", () => collection(db, "concert_expenses"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as ConcertExpense))
     .filter(e=>!e.voucherId||e.amount>0)
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
-export async function getExpensesByConcert(concertId: string): Promise<ConcertExpense[]> {
-  const snap = await getDocs(
-    query(collection(db, "concert_expenses"), where("concertId", "==", concertId))
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as ConcertExpense))
-    .filter(e=>!e.voucherId||e.amount>0)
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+export function getExpensesByConcert(concertId: string): Promise<ConcertExpense[]> {
+  // نسخة حية لكل حفلة بنفس الاستعلام والتصفية والترتيب
+  return liveDocs(`concert_expenses:${concertId}`, "concert_expenses",
+    () => query(collection(db, "concert_expenses"), where("concertId", "==", concertId)),
+    (docs) => docs
+      .map((d) => ({ id: d.id, ...d.data() } as ConcertExpense))
+      .filter(e=>!e.voucherId||e.amount>0)
+      .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds),
+    { concertIds: [concertId] });
 }
 
 /** يعيد حساب الحقول الثلاثة من الفواتير — يُنادى بعد كل إضافة أو حذف.
@@ -90,7 +88,6 @@ export async function recalcConcertExpenses(concertId: string): Promise<void> {
     laborCost: labor > 0 ? labor : null,
     otherExpensesCost: other > 0 ? other : null,
   });
-  invalidateReads();
 }
 
 export async function addConcertExpense(

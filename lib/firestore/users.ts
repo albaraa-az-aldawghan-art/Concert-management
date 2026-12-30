@@ -21,6 +21,7 @@ import {
 } from "firebase/auth";
 import { db, auth } from "@/lib/firebase";
 import { AppUser, UserRole } from "@/types";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 export async function createUser(
   email: string,
@@ -58,22 +59,21 @@ export async function signOut() {
   return firebaseSignOut(auth);
 }
 
-export async function getUserById(uid: string): Promise<AppUser | null> {
-  const snap = await getDoc(doc(db, "users", uid));
-  if (!snap.exists()) return null;
-  return snap.data() as AppUser;
+/* حسابات المستخدمين حية (lib/live-store.ts): نفس القراءات والترتيب، تُقرأ مرة واحدة */
+export function getUserById(uid: string): Promise<AppUser | null> {
+  return liveDoc(`user:${uid}`, "users", () => doc(db, "users", uid),
+    (snap) => (snap.exists() ? (snap.data() as AppUser) : null));
 }
 
-export async function getAllUsers(): Promise<AppUser[]> {
-  const snap = await getDocs(query(collection(db, "users"), orderBy("createdAt", "desc")));
-  return snap.docs.map((d) => d.data() as AppUser);
+export function getAllUsers(): Promise<AppUser[]> {
+  return liveDocs("users:all", "users", () => query(collection(db, "users"), orderBy("createdAt", "desc")),
+    (docs) => docs.map((d) => d.data() as AppUser));
 }
 
-export async function getUsersByRole(role: UserRole): Promise<AppUser[]> {
-  const snap = await getDocs(
-    query(collection(db, "users"), where("role", "==", role))
-  );
-  return snap.docs.map((d) => d.data() as AppUser);
+export function getUsersByRole(role: UserRole): Promise<AppUser[]> {
+  return liveDocs(`users:role:${role}`, "users", () => query(collection(db, "users"), where("role", "==", role)),
+    (docs) => docs.map((d) => d.data() as AppUser),
+    { filtered: true, belongs: (data) => data.role === role });
 }
 
 export async function updateUser(uid: string, data: Partial<AppUser>) {

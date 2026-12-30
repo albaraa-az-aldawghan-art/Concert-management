@@ -37,6 +37,7 @@ export function costItemNameKey(name: string): string {
 
 async function assertUniqueItemName(db: Firestore, name: string, exceptBarcode?: string) {
   const key = costItemNameKey(name);
+  // قرار كتابة: يُقرأ من Firestore مباشرة، لا من كاش الخادم
   const snap = await db.collection("cost_items").select("name").get();
   const duplicate = snap.docs.find((doc) => doc.id !== exceptBarcode && costItemNameKey(doc.data().name ?? "") === key);
   if (duplicate) {

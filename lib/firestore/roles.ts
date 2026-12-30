@@ -9,18 +9,18 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CustomRole } from "@/types";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
-export async function getCustomRoles(): Promise<CustomRole[]> {
-  const snap = await getDocs(collection(db, "custom_roles"));
-  return snap.docs
+/* الأدوار حية (lib/live-store.ts): نفس القراءات والترتيب، تُقرأ مرة واحدة */
+export function getCustomRoles(): Promise<CustomRole[]> {
+  return liveDocs("custom_roles:all", "custom_roles", () => collection(db, "custom_roles"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CustomRole))
-    .sort((a, b) => (a.createdAt?.seconds ?? 0) - (b.createdAt?.seconds ?? 0));
+    .sort((a, b) => (a.createdAt?.seconds ?? 0) - (b.createdAt?.seconds ?? 0)));
 }
 
-export async function getCustomRoleById(id: string): Promise<CustomRole | null> {
-  const snap = await getDoc(doc(db, "custom_roles", id));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as CustomRole;
+export function getCustomRoleById(id: string): Promise<CustomRole | null> {
+  return liveDoc(`custom_role:${id}`, "custom_roles", () => doc(db, "custom_roles", id),
+    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as CustomRole) : null));
 }
 
 export async function addCustomRole(

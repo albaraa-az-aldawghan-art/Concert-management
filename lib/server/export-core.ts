@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import type { Firestore } from "firebase-admin/firestore";
 import { salesScopeLabel, type SalesExportScope } from "@/lib/sales-export-scope";
 import { eventDateString } from "@/lib/event-date";
+import { sharedCollection } from "@/lib/server/shared-reads";
 import {
   ExportColumn, SALES_COLUMNS, COSTS_COLUMNS, BALANCE_COLUMNS, pickColumns,
 } from "@/lib/server/export-columns";
@@ -188,10 +189,12 @@ export async function buildSalesWorkbook(
     return snapshots.flatMap((snapshot) => snapshot.docs);
   }
 
+  // أصناف الأكل وأسماء الفريق لا تظهر إلا في أعمدتها: لا تُقرأ إن لم تُختر
+  const wants = (...keys: string[]) => cols.some((col) => keys.includes(col.key));
   const [paymentDocs, outgoingDocs, foodDocs] = await Promise.all([
     relatedDocs("concert_payments"),
     relatedDocs("cost_outgoing"),
-    relatedDocs("concert_food"),
+    wants("food") ? relatedDocs("concert_food") : Promise.resolve([]),
   ]);
 
   /* الدفعات وخامات التكاليف وأصناف الأكل تُجمَّع مرة واحدة حسب الحفلة */
@@ -252,7 +255,7 @@ export async function buildSalesWorkbook(
     foodBy.set(f.concertId, arr);
   }
 
-  const users = await db.collection("users").get();
+  const users = wants("sups", "emps") ? await sharedCollection(db, "users") : { docs: [] };
   const nameOf = new Map(users.docs.map((d) => [d.id, (d.data().name as string) ?? ""]));
 
   /** صف واحد لكل حفلة بالأعمدة المختارة */
@@ -466,11 +469,11 @@ export async function buildCostsWorkbook(
   const cols = pickColumns(COSTS_COLUMNS, colsRaw);
 
   const [itemsSnap, incSnap, outSnap, prodSnap, dmgSnap] = await Promise.all([
-    db.collection("cost_items").get(),
-    db.collection("cost_incoming").get(),
-    db.collection("cost_outgoing").get(),
-    db.collection("cost_production").get(),
-    db.collection("cost_damage").get(),
+    sharedCollection(db, "cost_items"),
+    sharedCollection(db, "cost_incoming"),
+    sharedCollection(db, "cost_outgoing"),
+    sharedCollection(db, "cost_production"),
+    sharedCollection(db, "cost_damage"),
   ]);
 
   const itemName = new Map(itemsSnap.docs.map((d) => [d.id, (d.data().name as string) ?? ""]));
@@ -689,7 +692,7 @@ interface WarehouseRow {
 }
 
 export async function buildWarehouseWorkbook(db: Firestore): Promise<ExcelJS.Workbook> {
-  const snap = await db.collection("warehouse_items").get();
+  const snap = await sharedCollection(db, "warehouse_items");
   const items: WarehouseRow[] = snap.docs.map((d) => {
     const e = d.data() as Record<string, unknown>;
     return {
@@ -764,7 +767,7 @@ function balanceColumns(includeValue: boolean): ExportColumn[] {
 }
 
 export async function buildBalanceWorkbook(db: Firestore, includeValue: boolean): Promise<ExcelJS.Workbook> {
-  const snap = await db.collection("cost_items").get();
+  const snap = await sharedCollection(db, "cost_items");
   const items: BalanceRow[] = snap.docs.map((d) => {
     const e = d.data() as Record<string, unknown>;
     return {
@@ -824,7 +827,7 @@ export const RESTAURANT_TEMPLATE_HEADERS = ["الباركود", "الاسم", "�
 
 export async function buildRestaurantTemplateWorkbook(db: Firestore): Promise<ExcelJS.Workbook> {
   const [itemsSnap, sectionsSnap] = await Promise.all([
-    db.collection("cost_items").get(),
+    sharedCollection(db, "cost_items"),
     db.collection("sales_sections").where("channel", "==", "restaurant").get(),
   ]);
   const restaurantSectionIds = new Set(sectionsSnap.docs.map((d) => d.id));

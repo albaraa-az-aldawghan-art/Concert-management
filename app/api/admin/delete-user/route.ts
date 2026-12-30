@@ -2,6 +2,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import { withActivityResponse } from "@/lib/server/guard";
 import type { Firestore } from "firebase-admin/firestore";
 
 async function callerHasUsersFeature(db: Firestore, uid: string, feature: string): Promise<boolean> {
@@ -19,6 +20,11 @@ async function callerHasUsersFeature(db: Firestore, uid: string, feature: string
 }
 
 export async function POST(req: NextRequest) {
+  // كتاباته ترفع إصدارات كاش الخادم (lib/server/shared-reads.ts) قبل الرد
+  return withActivityResponse(() => handlePost(req));
+}
+
+async function handlePost(req: NextRequest): Promise<NextResponse> {
   try {
     const { targetUid, callerIdToken } = await req.json();
 

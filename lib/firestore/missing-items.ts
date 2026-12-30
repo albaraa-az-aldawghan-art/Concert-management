@@ -14,6 +14,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { MissingItem } from "@/types";
+import { liveDocs } from "@/lib/live-firestore";
 
 export async function reportMissingItem(
   data: Omit<MissingItem, "id" | "reportedAt">
@@ -30,14 +31,12 @@ export async function getAllMissingItems(): Promise<MissingItem[]> {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as MissingItem));
 }
 
-export async function getMissingItemsByConcert(concertId: string): Promise<MissingItem[]> {
-  const snap = await getDocs(
-    query(
-      collection(db, "missing_items"),
-      where("concertId", "==", concertId)
-    )
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as MissingItem))
-    .sort((a, b) => b.reportedAt.seconds - a.reportedAt.seconds);
+/* نسخة حية لكل حفلة (lib/live-store.ts) بنفس الاستعلام والترتيب */
+export function getMissingItemsByConcert(concertId: string): Promise<MissingItem[]> {
+  return liveDocs(`missing_items:${concertId}`, "missing_items",
+    () => query(collection(db, "missing_items"), where("concertId", "==", concertId)),
+    (docs) => docs
+      .map((d) => ({ id: d.id, ...d.data() } as MissingItem))
+      .sort((a, b) => b.reportedAt.seconds - a.reportedAt.seconds),
+    { concertIds: [concertId] });
 }

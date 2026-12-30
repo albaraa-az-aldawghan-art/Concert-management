@@ -5,17 +5,23 @@ import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { SalesSection, SalesChannel, ConcertPackage, CostItem } from "@/types";
 import { orderSalesSections } from "@/lib/sales-section-order";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 /* ── أقسام البيع ── */
 
+/* كل الأقسام بمستمع حي واحد (lib/live-store.ts)؛ أقسام قناة واحدة تُصفّى منه بالشرط نفسه
+   (channel == القناة) فيبقى الترتيب ترتيب المعرّف كما في الاستعلام السابق. */
+function liveSections(): Promise<SalesSection[]> {
+  return liveDocs("sales_sections:all", "sales_sections", () => collection(db, "sales_sections"),
+    (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as SalesSection)));
+}
+
 export async function getSalesSections(): Promise<SalesSection[]> {
-  const snap = await getDocs(collection(db, "sales_sections"));
-  return orderSalesSections(snap.docs.map((d) => ({ id: d.id, ...d.data() } as SalesSection)));
+  return orderSalesSections(await liveSections());
 }
 
 export async function getSectionsOfChannel(channel: SalesChannel): Promise<SalesSection[]> {
-  const snap = await getDocs(query(collection(db, "sales_sections"), where("channel", "==", channel)));
-  return orderSalesSections(snap.docs.map((d) => ({ id: d.id, ...d.data() } as SalesSection)));
+  return orderSalesSections((await liveSections()).filter((section) => section.channel === channel));
 }
 
 export async function addSalesSection(channel: SalesChannel, name: string): Promise<string> {
@@ -64,16 +70,15 @@ export function itemsOfSection(items: CostItem[], sectionId: string, order?: str
 
 /* ── البكجات ── */
 
-export async function getPackages(): Promise<ConcertPackage[]> {
-  const snap = await getDocs(collection(db, "packages"));
-  return snap.docs
+export function getPackages(): Promise<ConcertPackage[]> {
+  return liveDocs("packages:all", "packages", () => collection(db, "packages"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as ConcertPackage))
-    .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    .sort((a, b) => a.name.localeCompare(b.name, "ar")));
 }
 
-export async function getPackageById(id: string): Promise<ConcertPackage | null> {
-  const snap = await getDoc(doc(db, "packages", id));
-  return snap.exists() ? ({ id: snap.id, ...snap.data() } as ConcertPackage) : null;
+export function getPackageById(id: string): Promise<ConcertPackage | null> {
+  return liveDoc(`package:${id}`, "packages", () => doc(db, "packages", id),
+    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as ConcertPackage) : null));
 }
 
 export interface PackageDraft {

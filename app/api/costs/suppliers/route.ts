@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { handle, requireCaller, require_, str } from "@/lib/server/guard";
 import { purchaseSupplierNames } from "@/lib/purchase-options";
+import { sharedCollection } from "@/lib/server/shared-reads";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest) {
     require_(caller, "costs", "in_add", "اختيار الموردين لفاتورة الشراء");
     const [saved, history] = await Promise.all([
       caller.db.collection("cost_settings").doc("suppliers").get(),
-      caller.db.collection("cost_incoming").select("supplierName").get(),
+      sharedCollection(caller.db, "cost_incoming"),
     ]);
     return { names: purchaseSupplierNames([
       ...(Array.isArray(saved.data()?.names) ? saved.data()!.names : []),

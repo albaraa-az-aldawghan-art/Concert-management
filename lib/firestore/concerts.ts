@@ -17,8 +17,9 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
+import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 import { Concert, ConcertItem, ConcertPayment, ConcertLog } from "@/types";
-import { cachedRead, invalidateReads } from "@/lib/read-cache";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 export async function createConcert(
   data: Omit<Concert, "id" | "concertNumber" | "createdAt" | "deliveryApproved" | "deliveryApprovedBy" | "deliveryApprovedAt" | "returnApproved" | "returnApprovedBy" | "returnApprovedAt" | "supervisorDeliveredToWarehouse" | "supervisorDeliveredToWarehouseAt" | "warehouseReturnConfirmed" | "warehouseReturnConfirmedBy" | "warehouseReturnConfirmedAt" | "isPaid" | "paidAt" | "paidBy"> & {
@@ -34,13 +35,13 @@ export async function createConcert(
   return { id, ...snap.data() } as Concert;
 }
 
-export function getConcerts(): Promise<Concert[]> {
-  return cachedRead("concerts", fetchConcerts);
-}
+const toConcerts = (docs: readonly QueryDocumentSnapshot<DocumentData>[]) =>
+  docs.map((d) => ({ id: d.id, ...d.data() } as Concert));
 
-async function fetchConcerts(): Promise<Concert[]> {
-  const snap = await getDocs(concertsListQuery());
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Concert));
+/* القائمة كاملة بمستمع حي واحد (lib/live-store.ts) بنفس الاستعلام السابق وترتيبه:
+   تُقرأ مرة واحدة، ثم تصل التعديلات وحدها بدل إعادة قراءة الحفلات في كل صفحة. */
+export function getConcerts(): Promise<Concert[]> {
+  return liveDocs("concerts:list", "concerts", concertsListQuery, toConcerts);
 }
 
 /** النسخة المحلية تُعرض أولاً، ثم تحدّث الصفحة من الخادم في الخلفية. */
@@ -53,42 +54,51 @@ function concertsListQuery() {
   return query(collection(db, "concerts"), orderBy("createdAt", "desc"));
 }
 
+const DAY_MS = 86400000;
+
 /** الحفلات القادمة فقط (من الأمس فصاعداً) — تُستعمل لحساب المرتبط
  *  بالخامات. قراءة محدودة بدل المجموعة كاملة كي لا تنمو مع الأرشيف. */
-export async function getUpcomingConcerts(): Promise<Concert[]> {
-  const from = Timestamp.fromMillis(Date.now() - 86400000);
-  const snap = await getDocs(query(collection(db, "concerts"), where("date", ">=", from)));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Concert));
-}
-
-export async function getConcertById(id: string): Promise<Concert | null> {
-  const snap = await getDoc(doc(db, "concerts", id));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as Concert;
-}
-
-export async function getConcertsBySupervisor(supervisorId: string): Promise<Concert[]> {
-  const snap = await getDocs(
-    query(
-      collection(db, "concerts"),
-      where("supervisorIds", "array-contains", supervisorId)
-    )
+export function getUpcomingConcerts(): Promise<Concert[]> {
+  /* الشرط: date >= الآن ناقص يوم. كان الوقت يتغيّر في كل نداء فيُعدّ استعلاماً جديداً
+     يُقرأ كاملاً من الخادم في كل مرة. الآن مستمع حي واحد في اليوم من منتصف ليل
+     ذلك اليوم (أوسع قليلاً)، ثم يُطبَّق الشرط الدقيق نفسه هنا؛ وترتيب Firestore
+     (التاريخ ثم المعرّف) محفوظ لأن التصفية لا تغيّر الترتيب. */
+  const from = Timestamp.fromMillis(Date.now() - DAY_MS);
+  const bound = Math.floor(from.toMillis() / DAY_MS) * DAY_MS;
+  return liveDocs(
+    `concerts:upcoming:${bound}`,
+    "concerts",
+    () => query(collection(db, "concerts"), where("date", ">=", Timestamp.fromMillis(bound))),
+    (docs) => toConcerts(docs.filter((d) => {
+      const date = d.get("date") as Timestamp;
+      return date.seconds > from.seconds || (date.seconds === from.seconds && date.nanoseconds >= from.nanoseconds);
+    })),
+    { filtered: true, belongs: (data) => data.date instanceof Timestamp && data.date.toMillis() >= bound },
   );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as Concert))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
 }
 
-export async function getConcertsByEmployee(employeeId: string): Promise<Concert[]> {
-  const snap = await getDocs(
-    query(
-      collection(db, "concerts"),
-      where("employeeIds", "array-contains", employeeId)
-    )
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as Concert))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+/* القراءات التالية حية كذلك (lib/live-store.ts): نفس الاستعلام والترتيب، تُقرأ مرة واحدة
+   ثم تصل التعديلات وحدها — فإعادة تحميل صفحة الحفلة بعد كل حفظ لا تعيد قراءتها. */
+
+export function getConcertById(id: string): Promise<Concert | null> {
+  return liveDoc(`concert:${id}`, "concerts", () => doc(db, "concerts", id),
+    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as Concert) : null));
+}
+
+/** حفلات يحتوي فيها الحقل field (قائمة) على uid — مرتبة بالأحدث إنشاءً */
+function concertsWith(field: "supervisorIds" | "employeeIds", uid: string): Promise<Concert[]> {
+  return liveDocs(`concerts:${field}:${uid}`, "concerts",
+    () => query(collection(db, "concerts"), where(field, "array-contains", uid)),
+    (docs) => toConcerts(docs).sort((a, b) => b.createdAt.seconds - a.createdAt.seconds),
+    { filtered: true, belongs: (data) => Array.isArray(data[field]) && (data[field] as unknown[]).includes(uid) });
+}
+
+export function getConcertsBySupervisor(supervisorId: string): Promise<Concert[]> {
+  return concertsWith("supervisorIds", supervisorId);
+}
+
+export function getConcertsByEmployee(employeeId: string): Promise<Concert[]> {
+  return concertsWith("employeeIds", employeeId);
 }
 
 export async function updateConcert(id: string, data: Partial<Concert>) {
@@ -138,8 +148,8 @@ export async function undoWarehouseReturn(concertId: string) {
 }
 
 export async function updateDeposit(concertId: string, newDeposit: number) {
+  // الكتابة من المتصفح تظهر في النسخة الحية فوراً (Firebase يطبّقها محلياً قبل الخادم)
   await updateDoc(doc(db, "concerts", concertId), { deposit: newDeposit });
-  invalidateReads();
 }
 
 export async function markConcertAsPaid(concertId: string, uid: string) {
@@ -158,23 +168,24 @@ export async function addConcertLog(data: Omit<ConcertLog, "id" | "createdAt">):
   await api.post(`/api/concerts/${data.concertId}/logs`, data);
 }
 
-export async function getConcertLogs(concertId: string): Promise<ConcertLog[]> {
-  const snap = await getDocs(
-    query(collection(db, "concert_logs"), where("concertId", "==", concertId))
-  );
-  return snap.docs
+/** مستندات مجموعة تخص حفلة واحدة (where concertId) — نسخة حية لكل حفلة */
+function ofConcert<T>(collectionPath: string, concertId: string, map: (docs: readonly QueryDocumentSnapshot<DocumentData>[]) => T): Promise<T> {
+  return liveDocs(`${collectionPath}:${concertId}`, collectionPath,
+    () => query(collection(db, collectionPath), where("concertId", "==", concertId)),
+    map, { concertIds: [concertId] });
+}
+
+export function getConcertLogs(concertId: string): Promise<ConcertLog[]> {
+  return ofConcert("concert_logs", concertId, (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as ConcertLog))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
 // Concert Payments
-export async function getConcertPayments(concertId: string): Promise<ConcertPayment[]> {
-  const snap = await getDocs(
-    query(collection(db, "concert_payments"), where("concertId", "==", concertId))
-  );
-  return snap.docs
+export function getConcertPayments(concertId: string): Promise<ConcertPayment[]> {
+  return ofConcert("concert_payments", concertId, (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as ConcertPayment))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
 export async function addConcertPayment(
@@ -239,11 +250,14 @@ export async function updateConcertItemCosts(concertId: string): Promise<void> {
   return;
 }
 
-export async function getConcertItems(concertId: string): Promise<ConcertItem[]> {
-  const snap = await getDocs(
-    query(collection(db, "concert_items"), where("concertId", "==", concertId))
-  );
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as ConcertItem));
+export function getConcertItems(concertId: string): Promise<ConcertItem[]> {
+  return ofConcert("concert_items", concertId, (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as ConcertItem)));
+}
+
+/** مواد كل الحفلات (المجموعة صغيرة جداً): لمن يحتاج مجاميع حفلات كثيرة دون استعلام لكل حفلة */
+export function getAllConcertItems(): Promise<ConcertItem[]> {
+  return liveDocs("concert_items:all", "concert_items", () => collection(db, "concert_items"),
+    (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as ConcertItem)));
 }
 
 export async function getConcertItemsByEmployee(

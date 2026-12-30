@@ -10,12 +10,14 @@ function fixture() {
   ]);
   const ref = (path: string) => ({ path });
   let failCommit = false;
+  const all = async (name: string) => ({ docs: [...records]
+    .filter(([path]) => path.startsWith(`${name}/`))
+    .map(([path, data]) => ({ id: path.split("/").at(-1)!, data: () => data })) });
   const db = {
     collection: (name: string) => ({
       doc: (id: string) => ref(`${name}/${id}`),
-      select: () => ({ get: async () => ({ docs: [...records]
-        .filter(([path]) => path.startsWith(`${name}/`))
-        .map(([path, data]) => ({ id: path.split("/").at(-1)!, data: () => data })) }) }),
+      get: () => all(name),
+      select: () => ({ get: () => all(name) }),
     }),
     runTransaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const pending: [string, Record<string, unknown>][] = [];

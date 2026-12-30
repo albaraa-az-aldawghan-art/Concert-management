@@ -64,7 +64,16 @@ const db = getFirestore(app);
 mock.method(db, "collection", collection);
 mock.method(db, "batch", () => {
   const operations: (() => Promise<unknown>)[] = [];
-  return { set: (doc: ReturnType<typeof ref>, data: Record<string, unknown>) => operations.push(() => doc.set(data)), commit: () => Promise.all(operations.map((fn) => fn())) };
+  const creates: ReturnType<typeof ref>[] = [];
+  return {
+    set: (doc: ReturnType<typeof ref>, data: Record<string, unknown>) => operations.push(() => doc.set(data)),
+    create: (doc: ReturnType<typeof ref>, data: Record<string, unknown>) => { creates.push(doc); operations.push(() => doc.create(data)); },
+    // كدفعة Firestore: إن وُجد أي مستند يُنشأ فشلت كلها بـ ALREADY_EXISTS ولم يُكتب شيء
+    commit: async () => {
+      if (creates.some((doc) => records.has(doc.path))) throw Object.assign(new Error("already exists"), { code: 6 });
+      return Promise.all(operations.map((fn) => fn()));
+    },
+  };
 });
 mock.method(db, "runTransaction", async (fn: (tx: unknown) => Promise<unknown>) => {
   const operations: (() => Promise<unknown>)[] = [];

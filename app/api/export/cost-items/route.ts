@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCaller, ApiError, withActivityResponse } from "@/lib/server/guard";
 import { buildCostItemsWorkbook, COST_ITEMS_EXPORT_META } from "@/lib/cost-items-export";
 import type { CostIncoming, CostItem, SalesSection } from "@/types";
+import { sharedCollection } from "@/lib/server/shared-reads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -21,9 +22,9 @@ async function download(req: NextRequest) {
     // هذا المسار للروابط المباشرة والتوافق القديم. الواجهة الحديثة تبني الملف
     // من البيانات المحمّلة محلياً كي لا تكرر قراءات Firestore.
     const [itemSnap, incomingSnap, sectionSnap] = await Promise.all([
-      caller.db.collection("cost_items").get(),
-      scope === "raw" ? caller.db.collection("cost_incoming").get() : Promise.resolve(null),
-      scope === "products" ? caller.db.collection("sales_sections").get() : Promise.resolve(null),
+      sharedCollection(caller.db, "cost_items"),
+      scope === "raw" ? sharedCollection(caller.db, "cost_incoming") : Promise.resolve(null),
+      scope === "products" ? sharedCollection(caller.db, "sales_sections") : Promise.resolve(null),
     ]);
     const items = itemSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as CostItem));
     const incoming = incomingSnap?.docs.map((doc) => ({ id: doc.id, ...doc.data() } as CostIncoming)) ?? [];

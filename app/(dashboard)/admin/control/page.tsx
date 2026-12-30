@@ -20,13 +20,13 @@ import { getExpenseSettings, updateExpenseSettings } from "@/lib/firestore/expen
 import { getConcerts } from "@/lib/firestore/concerts";
 import { getCostOutgoing } from "@/lib/firestore/costs";
 import { getWarehouseItems } from "@/lib/firestore/warehouse";
-import { getFoodCategories, getConcertFoodForConcerts } from "@/lib/firestore/food";
+import { getFoodCategories, getConcertsWithFood } from "@/lib/firestore/food";
 import { normalizeStatus } from "@/lib/concert-status";
 import { riyadhDateString } from "@/lib/event-date";
 import { itemBalance } from "@/lib/recipes";
 import {
   CostSettings, CostDepartment, ExpenseSettings, Concert, CostItem, CostOutgoing,
-  WarehouseItem, FoodCategory, ConcertFood,
+  WarehouseItem, FoodCategory,
 } from "@/types";
 import {
   SlidersHorizontal, ToggleLeft, Activity, Tag, Plus, X, Save, ChevronLeft,
@@ -172,10 +172,10 @@ export default function ControlCenterPage() {
   const [outgoing, setOutgoing] = useState<CostOutgoing[]>([]);
   const [whItems, setWhItems] = useState<WarehouseItem[]>([]);
   const [foodCats, setFoodCats] = useState<FoodCategory[]>([]);
-  const [allFood, setAllFood] = useState<ConcertFood[]>([]);
+  const [foodConcertIds, setFoodConcertIds] = useState<Set<string>>(() => new Set());
 
-  /* أصناف الأكل تُقرأ لحفلات محددة فقط (6000+ مستند لو قُرئت كلها في كل فتح).
-     الفحص يخص الحفلات الماضية غير المصروفة وحدها، فالنتيجة نفسها بقراءات أقل بكثير. */
+  /* الفحص يخص الحفلات الماضية غير المصروفة وحدها، ولا يحتاج من أصناف أكلها إلا «هل لها صنف؟»:
+     مستند واحد لكل حفلة بدل كل أصنافها، فالنتيجة نفسها بقراءات أقل بكثير. */
   async function loadHealthData() {
     const [cons, items, out, wh, food] = await Promise.all([
       getConcerts(), getCostItems(), getCostOutgoing(), getWarehouseItems(), getFoodCategories(),
@@ -185,7 +185,7 @@ export default function ControlCenterPage() {
     const candidates = cons
       .filter((c) => normalizeStatus(c.status) !== "cancelled" && !!c.date?.seconds && c.date.seconds * 1000 < now - 86400000 && !dispensed.has(c.id))
       .map((c) => c.id);
-    const cFood = await getConcertFoodForConcerts(candidates);
+    const cFood = await getConcertsWithFood(candidates);
     return [cons, items, out, wh, food, cFood] as const;
   }
 
@@ -213,7 +213,7 @@ export default function ControlCenterPage() {
         setOutgoing(out);
         setWhItems(wh);
         setFoodCats(food);
-        setAllFood(cFood);
+        setFoodConcertIds(cFood);
         setCheckedAt(Date.now());
       }
       setLoadError(false);
@@ -279,7 +279,6 @@ export default function ControlCenterPage() {
      إنشاء الحفلة لا يخصم شيئاً، فالنسيان هنا يُخفي التكلفة ويضخّم
      المخزون معاً بلا أي رسالة خطأ. */
   const dispensedConcertIds = new Set(outgoing.filter((o) => o.concertId).map((o) => o.concertId as string));
-  const foodConcertIds = new Set(allFood.map((f) => f.concertId));
   const undispensed = activeConcerts.filter((c) => {
     const past = !!c.date?.seconds && c.date.seconds * 1000 < checkedAt - 86400000;
     return past && foodConcertIds.has(c.id) && !dispensedConcertIds.has(c.id);

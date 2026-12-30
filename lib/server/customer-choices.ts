@@ -1,8 +1,9 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { buildCustomerChoices } from "../customer-choices";
 import { normalizeCustomerPhone } from "../concert-customers";
+import { sharedCollection } from "./shared-reads";
 export async function listCustomerChoices(db:Firestore){
-  const [profiles,concerts]=await Promise.all([db.collection("concert_customers").get(),db.collection("concerts").get()]);
+  const [profiles,concerts]=await Promise.all([sharedCollection(db,"concert_customers"),sharedCollection(db,"concerts")]);
   return buildCustomerChoices(profiles.docs.map(doc=>({id:doc.id,...doc.data()})),concerts.docs.map(doc=>({id:doc.id,...doc.data()})));
 }
 export async function customerPhoneOwners(db:Firestore,phone:string){

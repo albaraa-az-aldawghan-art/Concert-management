@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
-import { doc, getDoc } from "firebase/firestore";
+import { doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { liveDoc } from "@/lib/live-firestore";
 
 /* ═══════════════════════════════════════════════════════════════
    إعدادات النظام — مستند واحد settings/global يقرؤه كل مستخدم مرة
@@ -66,15 +67,17 @@ export const FEATURE_META: { key: keyof SystemFeatures; label: string; hint: str
   { key: "foodRecipes", label: "ربط الأكل بالتكاليف", hint: "عرض المتوفر والتكلفة التقديرية عند اختيار أصناف الأكل" },
 ];
 
-export async function getSystemSettings(): Promise<SystemSettings> {
-  const snap = await getDoc(doc(db, "settings", "global"));
-  const d = snap.exists() ? snap.data() : {};
-  return {
-    vatRate: d.vatRate ?? 15,
-    features: { ...DEFAULT_FEATURES, ...(d.features ?? {}) },
-    labels: { ...DEFAULT_LABELS, ...(d.labels ?? {}) },
-    idleMonths: typeof d.idleMonths === "number" && d.idleMonths > 0 ? d.idleMonths : DEFAULT_IDLE_MONTHS,
-  };
+export function getSystemSettings(): Promise<SystemSettings> {
+  // مستند حي مشترك مع getVatRate (lib/live-store.ts)
+  return liveDoc("settings:global", "settings", () => doc(db, "settings", "global"), (snap) => {
+    const d = snap.exists() ? snap.data() : {};
+    return {
+      vatRate: d.vatRate ?? 15,
+      features: { ...DEFAULT_FEATURES, ...(d.features ?? {}) },
+      labels: { ...DEFAULT_LABELS, ...(d.labels ?? {}) },
+      idleMonths: typeof d.idleMonths === "number" && d.idleMonths > 0 ? d.idleMonths : DEFAULT_IDLE_MONTHS,
+    };
+  });
 }
 
 export async function updateSystemFeatures(features: SystemFeatures): Promise<void> {

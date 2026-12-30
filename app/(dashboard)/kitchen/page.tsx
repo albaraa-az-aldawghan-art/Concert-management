@@ -56,8 +56,9 @@ export default function KitchenPage() {
     const ids=matching.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE).map(order=>order.id);
     if(!ids.length)return;
     let cancelled=false;
-    void previewExport(ids,{date:dateF,search}).then(result=>{if(!cancelled)rememberNotices(result.candidates);}).catch(()=>{/* Export still shows an actionable error if validation is unavailable. */});
-    return()=>{cancelled=true;};
+    // البحث يُكتب حرفاً حرفاً: يُفحص بعد توقف الكتابة لا مع كل حرف (كل فحص يقرأ من الخادم)
+    const timer=setTimeout(()=>{void previewExport(ids,{date:dateF,search}).then(result=>{if(!cancelled)rememberNotices(result.candidates);}).catch(()=>{/* Export still shows an actionable error if validation is unavailable. */});},400);
+    return()=>{cancelled=true;clearTimeout(timer);};
   },[allowed,canExport,orders,page,statusF,dateF,search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {

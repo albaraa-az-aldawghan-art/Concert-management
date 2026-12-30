@@ -3,7 +3,6 @@
 import {
   collection,
   doc,
-  getDocs,
   getDoc,
   updateDoc,
   orderBy,
@@ -12,7 +11,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { WarehouseItem } from "@/types";
-import { cachedRead, invalidateReads } from "@/lib/read-cache";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 export async function getWarehouseCategories(): Promise<string[]> {
   const data = await api.get<{ categories?: unknown }>("/api/settings/warehouse");
@@ -40,14 +39,13 @@ export async function addWarehouseItem(
 }
 
 export function getWarehouseItems(): Promise<WarehouseItem[]> {
-  return cachedRead("warehouseItems", fetchWarehouseItems);
+  // نسخة حية (lib/live-store.ts) بنفس الاستعلام والترتيب السابقين
+  return liveDocs("warehouseItems", "warehouse_items",
+    () => query(collection(db, "warehouse_items"), orderBy("createdAt", "desc")),
+    (docs) => sortWarehouseItems(docs.map((d) => ({ id: d.id, ...d.data() } as WarehouseItem))));
 }
 
-async function fetchWarehouseItems(): Promise<WarehouseItem[]> {
-  const snap = await getDocs(
-    query(collection(db, "warehouse_items"), orderBy("createdAt", "desc"))
-  );
-  const items = snap.docs.map((d) => ({ id: d.id, ...d.data() } as WarehouseItem));
+function sortWarehouseItems(items: WarehouseItem[]): WarehouseItem[] {
   // Custom drag order first; items created before ordering existed keep
   // their creation order at the end
   return items.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
@@ -58,10 +56,9 @@ export async function updateWarehouseItemsOrder(orderedIds: string[]): Promise<v
   await api.patch("/api/warehouse", { orderedIds });
 }
 
-export async function getWarehouseItemById(id: string): Promise<WarehouseItem | null> {
-  const snap = await getDoc(doc(db, "warehouse_items", id));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as WarehouseItem;
+export function getWarehouseItemById(id: string): Promise<WarehouseItem | null> {
+  return liveDoc(`warehouse_item:${id}`, "warehouse_items", () => doc(db, "warehouse_items", id),
+    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as WarehouseItem) : null));
 }
 
 export async function updateWarehouseItem(id: string, data: Partial<WarehouseItem>) {
@@ -79,7 +76,6 @@ export async function decreaseAvailableCount(id: string, amount: number) {
   await updateDoc(doc(db, "warehouse_items", id), {
     availableCount: item.availableCount - amount,
   });
-  invalidateReads();
 }
 
 export async function increaseAvailableCount(id: string, amount: number) {
@@ -88,5 +84,4 @@ export async function increaseAvailableCount(id: string, amount: number) {
   await updateDoc(doc(db, "warehouse_items", id), {
     availableCount: Math.min(item.availableCount + amount, item.totalCount),
   });
-  invalidateReads();
 }

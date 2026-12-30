@@ -24,6 +24,7 @@ import { Modal, ConfirmModal } from "@/components/ui/modal";
 import { AppUser, CustomRole } from "@/types";
 import { pagesOfRole, roleDocIdFor } from "@/lib/permissions";
 import { getRoleLabel, formatDate } from "@/lib/utils";
+import { liveFetch } from "@/lib/api";
 import {
   ChevronRight, ChevronLeft, Pencil, Trash2, Mail, CalendarDays, Shield, ShieldCheck,
   Lock, Music, Package, AlertTriangle, Activity, ExternalLink, Eye, Settings2, LogIn, UserPlus,
@@ -184,7 +185,7 @@ function StaffDetails({ uid }: { uid: string }) {
     setSaving(true);
     try {
       const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch("/api/admin/update-user", {
+      const res = await liveFetch("/api/admin/update-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -212,7 +213,7 @@ function StaffDetails({ uid }: { uid: string }) {
     setSaving(true);
     try {
       const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch("/api/admin/delete-user", {
+      const res = await liveFetch("/api/admin/delete-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetUid: user.uid, callerIdToken: idToken }),

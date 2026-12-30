@@ -1,5 +1,5 @@
 import { auth } from "@/lib/firebase";
-import { invalidateReads } from "@/lib/read-cache";
+import { liveWriteTicket, markLiveWrites, parseWrittenHeader } from "@/lib/live-store";
 
 /* ═══════════════════════════════════════════════════════════════
    جسر العميل إلى الخادم.
@@ -17,8 +17,28 @@ async function idToken(): Promise<string> {
   return user.getIdToken();
 }
 
+/**
+ * يُعلم النسخة الحية بما كتبه الخادم، لتنتظره القراءة التالية بدل عرض نسخة قديمة.
+ * الرد الناجح بلا رأس يُعامل كأنه كتب أي شيء؛ والفاشل بلا رأس لم يكتب شيئاً.
+ */
+function trackWrites(method: string, res: Response, ticket: number): void {
+  if (method === "GET") return;
+  const written = parseWrittenHeader(res.headers.get("x-written"));
+  if (written) markLiveWrites(written, ticket);
+  else if (res.ok) markLiveWrites("all", ticket);
+}
+
+/** fetch لمسار في الخادم يكتب ويرد بملف أو بصيغة خاصة — يُعلم النسخة الحية بما كُتب */
+export async function liveFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const ticket = liveWriteTicket();
+  const res = await fetch(input, init);
+  trackWrites((init.method ?? "GET").toUpperCase(), res, ticket);
+  return res;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = await idToken();
+  const ticket = liveWriteTicket();
   const res = await fetch(path, {
     method,
     headers: {
@@ -27,6 +47,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+
+  trackWrites(method, res, ticket);
 
   let data: unknown = null;
   try {
@@ -41,7 +63,6 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       (res.status === 401 ? "انتهت الجلسة — أعد تسجيل الدخول" : "تعذّر إتمام العملية");
     throw new Error(message);
   }
-  if (method !== "GET") invalidateReads();
   return data as T;
 }
 

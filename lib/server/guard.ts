@@ -5,6 +5,8 @@ import { roleDocIdFor } from "@/lib/permissions";
 import type { Firestore } from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 import { activityContext, finishActivity } from "@/lib/server/activity-context";
+import { writtenHeader } from "@/lib/server/write-tracker";
+import { bumpVersions } from "@/lib/server/shared-reads";
 import { describeActivity, shouldAudit } from "@/lib/activity";
 
 /* ═══════════════════════════════════════════════════════════════
@@ -99,7 +101,9 @@ export async function requireCaller(
     const collections: Record<string, string> = { concerts: "concerts", contracts: "contracts", warehouse: "warehouse_items", packages: "packages", "sales-sections": "sales_sections" };
     const targetId = typeof body?.targetUid === "string" ? body.targetUid : typeof body?.id === "string" ? body.id : collections[segments[1]] ? segments[2] ?? "" : "";
     let action = describeActivity(req.method, path, body);
-    if (collections[segments[1]] && targetId && targetId !== "_") {
+    // مسارات فرعية ليست معرّف مستند (/api/contracts/payments، /api/sales-sections/item/…): لا اسم لتقرأه
+    const subRoutes: Record<string, string[]> = { contracts: ["payments", "summary"], "sales-sections": ["item", "order"] };
+    if (collections[segments[1]] && targetId && targetId !== "_" && !subRoutes[segments[1]]?.includes(targetId)) {
       const target = await db.collection(collections[segments[1]]).doc(targetId).get();
       const name = target.data()?.name ?? target.data()?.clientName;
       if (typeof name === "string" && name.trim()) action += ` — ${name.slice(0, 120)}`;
@@ -142,15 +146,34 @@ export async function handle(fn: () => Promise<unknown>): Promise<NextResponse> 
       if (data && typeof data === "object" && "id" in data && typeof data.id === "string") {
         await activityContext.getStore()?.ref?.update({ targetId: data.id }).catch(() => {});
       }
+      const written = await settleWrites();
       await finishActivity("success");
-      return NextResponse.json(data ?? { ok: true });
+      // مسارات ما كتبه الطلب: النسخة الحية في المتصفح تنتظرها بدل إعادة قراءة الجداول
+      return NextResponse.json(data ?? { ok: true }, {
+        headers: { "x-written": writtenHeader(written, activityContext.getStore()?.scopes) },
+      });
     } catch (err) {
+      const written = await settleWrites();
       await finishActivity("failed");
       const status = err instanceof ApiError ? err.status : 400;
       const message = err instanceof Error ? err.message : "حدث خطأ غير متوقع";
-      return NextResponse.json({ error: message }, { status });
+      // كتابة جزئية قبل الخطأ تُعلَن أيضاً، فلا تُعرض بعدها نسخة قديمة
+      return NextResponse.json({ error: message }, {
+        status,
+        headers: { "x-written": writtenHeader(written, activityContext.getStore()?.scopes) },
+      });
     }
   });
+}
+
+/**
+ * يرفع إصدار كل مجموعة كتبها الطلب (lib/server/shared-reads.ts) قبل الرد —
+ * حتى بعد فشلٍ سبقته كتابة جزئية — فلا يقدّم كاش الخادم نسخة قديمة بعدها.
+ */
+async function settleWrites(): Promise<string[]> {
+  const written = [...(activityContext.getStore()?.written ?? [])];
+  if (written.some((path) => !path.startsWith("activity_logs/"))) await bumpVersions(getAdminDb(), written);
+  return written;
 }
 
 /** Binary/download handlers preserve their original response and status. */
@@ -158,13 +181,29 @@ export async function withActivityResponse(fn: () => Promise<Response>): Promise
   return activityContext.run({}, async () => {
     try {
       const response = await fn();
+      const written = await settleWrites();
       await finishActivity(response.ok ? "success" : "failed");
-      return response;
+      return withWrittenHeader(response, written);
     } catch (error) {
+      await settleWrites();
       await finishActivity("failed");
       throw error;
     }
   });
+}
+
+/** يضيف مسارات ما كتبه الطلب إلى رد جاهز، ليعرف المتصفح ما ينتظره */
+function withWrittenHeader(response: Response, written: string[]): Response {
+  const value = writtenHeader(written, activityContext.getStore()?.scopes);
+  try {
+    response.headers.set("x-written", value);
+    return response;
+  } catch {
+    // رؤوس بعض الردود غير قابلة للتعديل: يُنسخ الرد برؤوس جديدة
+    const headers = new Headers(response.headers);
+    headers.set("x-written", value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
 }
 
 /* ── أدوات تحقّق من المدخلات ────────────────────────────────── */

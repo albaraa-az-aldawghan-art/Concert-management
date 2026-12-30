@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import { withActivityResponse } from "@/lib/server/guard";
 import type { Firestore } from "firebase-admin/firestore";
 
 // Creating users client-side is broken by design: createUserWithEmailAndPassword
@@ -22,6 +23,11 @@ async function callerHasUsersFeature(db: Firestore, uid: string, feature: string
 }
 
 export async function POST(req: NextRequest) {
+  // كتاباته ترفع إصدارات كاش الخادم (lib/server/shared-reads.ts) قبل الرد
+  return withActivityResponse(() => handlePost(req));
+}
+
+async function handlePost(req: NextRequest): Promise<NextResponse> {
   try {
     const { email, password, name, role, customRoleId, callerIdToken } = await req.json();
 

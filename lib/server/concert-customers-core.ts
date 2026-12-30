@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/server/guard";
 import type { ConcertCustomerSummary, CustomerPaymentSummary } from "@/lib/firestore/customers";
 import { customerPhoneOwners } from "./customer-choices";
 import { normalizeClientContact } from "../customer-choices";
+import { sharedCollection } from "./shared-reads";
 
 type DocData = Record<string, unknown>;
 
@@ -43,10 +44,10 @@ export interface ConcertCustomerUpdate {
 
 export async function listConcertCustomers(db: Firestore): Promise<ConcertCustomerSummary[]> {
   const [concertSnap, paymentSnap, profileSnap, userSnap] = await Promise.all([
-    db.collection("concerts").get(),
-    db.collection("concert_payments").get(),
-    db.collection("concert_customers").get(),
-    db.collection("users").get(),
+    sharedCollection(db, "concerts"),
+    sharedCollection(db, "concert_payments"),
+    sharedCollection(db, "concert_customers"),
+    sharedCollection(db, "users"),
   ]);
 
   const users = new Map(userSnap.docs.map((doc) => [doc.id, text(doc.data().name)]));
@@ -189,6 +190,7 @@ export async function updateConcertCustomer(
 
   const [profileSnap, concertsSnap] = await Promise.all([
     db.collection("concert_customers").doc(id).get(),
+    // يعيد كتابة حفلات العميل: يُقرأ من Firestore مباشرة لا من كاش الخادم
     db.collection("concerts").get(),
   ]);
   const oldKeys = Array.isArray(profileSnap.data()?.phoneKeys) ? profileSnap.data()!.phoneKeys as string[] : [];

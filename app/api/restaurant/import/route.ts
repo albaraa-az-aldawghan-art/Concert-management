@@ -1,13 +1,18 @@
 /* استقبال ملف منصرف المطعم المُعبَّأ وتسجيل عملياته دفعة واحدة. */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireCaller, require_, dateStr, str, ApiError } from "@/lib/server/guard";
+import { requireCaller, require_, dateStr, str, ApiError, withActivityResponse } from "@/lib/server/guard";
 import { svcImportRestaurantDispense } from "@/lib/server/restaurant-import-core";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  // كتاباته ترفع إصدارات كاش الخادم (lib/server/shared-reads.ts) قبل الرد
+  return withActivityResponse(() => handlePost(req));
+}
+
+async function handlePost(req: NextRequest): Promise<NextResponse> {
   try {
     const form = await req.formData();
     // requireCaller يقرأ توكن الهوية من ترويسة Authorization لا من الجسم هنا

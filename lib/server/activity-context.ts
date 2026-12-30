@@ -1,7 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DocumentReference } from "firebase-admin/firestore";
 
-export const activityContext = new AsyncLocalStorage<{ ref?: DocumentReference }>();
+/**
+ * ref: سجل النشاط الجاري. written: مسارات المستندات التي كتبها الطلب، وscopes: حفلة كل مسار
+ * (lib/server/write-tracker.ts). versions: مستند الإصدارات كما قرأه الطلب (lib/server/shared-reads.ts).
+ */
+export const activityContext = new AsyncLocalStorage<{
+  ref?: DocumentReference;
+  written?: Set<string>;
+  scopes?: Map<string, string>;
+  versions?: Promise<unknown>;
+}>();
 
 export async function finishActivity(status: "success" | "failed") {
   const ref = activityContext.getStore()?.ref;

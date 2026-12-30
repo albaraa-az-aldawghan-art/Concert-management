@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/server/guard";
 import { isPurchaseRawItem } from "@/lib/purchase-options";
 import { MATERIAL_SECTIONS, materialSections, materialMatchesSection, materialRemaining, materialAmount, materialRound as r2, materialSearchKey, materialState, type MaterialSection, type MaterialRequest, type MaterialRequestLine, type MaterialReceipt, type MaterialReceiptLine, type MaterialChoice } from "@/lib/material-requests";
 import { materialSearchKeys, runMaterialStockTransaction } from "@/lib/server/material-stock-transaction";
+import { sharedCollection } from "@/lib/server/shared-reads";
 
 type Row = FirebaseFirestore.DocumentData; // Validated at the service boundary.
 const requests = "cost_material_requests";
@@ -324,7 +325,8 @@ export async function classifyMaterial(db: Firestore, uid: string, barcode: stri
   return { id: barcode };
 }
 export async function listMaterialEmployees(db: Firestore) {
-  const snap = await db.collection("users").select("name", "disabled", "active").get();
+  // المستندات كاملة من كاش الخادم: لا يُستعمل منها إلا الاسم والحالة
+  const snap = await sharedCollection(db, "users");
   return snap.docs.filter(s => s.data().disabled !== true && s.data().active !== false && typeof s.data().name === "string" && s.data().name.trim())
     .map(s => ({ id: s.id, name: String(s.data().name).trim() })).sort((a,b) => a.name.localeCompare(b.name, "ar"));
 }
@@ -369,7 +371,8 @@ export function materialChoice(id: string, item: Row): MaterialChoice {
     balance: balance(item), minimumStock: item.minimumStock ?? 0, openQuantity: item.materialOpenQuantity ?? 0, pendingInvoiceQuantity: item.materialPendingQuantity ?? 0, autoEnabled: item.materialAutoEnabled === true, targetStock: item.materialTargetStock ?? 0, sections: materialSections(item.materialSections) };
 }
 export async function listMaterialChoices(db: Firestore) {
-  const snap = await db.collection("cost_items").select("name","kind","unit","purchaseUnit","purchaseToIssue","totalIn","totalOut","minimumStock","materialOpenQuantity","materialPendingQuantity","materialAutoEnabled","materialTargetStock","materialSections").get();
+  // المستندات كاملة من كاش الخادم: materialChoice لا يقرأ إلا حقول الاختيار
+  const snap = await sharedCollection(db, "cost_items");
   return snap.docs.filter(d => isPurchaseRawItem(d.data())).map(d => materialChoice(d.id, d.data())).sort((a,b) => a.name.localeCompare(b.name, "ar"));
 }
 export async function listMaterialRequests(db: Firestore, uid: string, all: boolean, filters: { state?: string; q?: string; from?: string; to?: string; cursor?: string }, pageSize = 20, assignedOnly = false) {

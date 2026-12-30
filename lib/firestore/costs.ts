@@ -16,7 +16,7 @@ import {
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { CostItem, CostIncoming, CostOutgoing, CostSettings, CostDepartment, CostProduction, CostDamage, RecipeLine, OutgoingChannel } from "@/types";
-import { cachedRead } from "@/lib/read-cache";
+import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 /* ── إعدادات التكاليف (الوحدات والأقسام) ────────────────────── */
 
@@ -32,20 +32,21 @@ const DEFAULT_DEPARTMENTS: CostDepartment[] = [
   { name: "قسم الحفلات" },
 ];
 
-export async function getCostSettings(): Promise<CostSettings> {
-  const ref = doc(db, "cost_settings", "config");
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    const seed: CostSettings = { units: DEFAULT_UNITS, departments: DEFAULT_DEPARTMENTS, rawCategories: [] };
-    // Defaults stay in memory until explicitly saved through the audited API.
-    return seed;
-  }
-  const data = snap.data() as Partial<CostSettings>;
-  return {
-    units: data.units ?? DEFAULT_UNITS,
-    departments: data.departments ?? DEFAULT_DEPARTMENTS,
-    rawCategories: data.rawCategories ?? [],
-  };
+export function getCostSettings(): Promise<CostSettings> {
+  // مستند حي (lib/live-store.ts): يُقرأ مرة واحدة ثم تصل تعديلاته وحدها
+  return liveDoc("cost_settings:config", "cost_settings", () => doc(db, "cost_settings", "config"), (snap) => {
+    if (!snap.exists()) {
+      const seed: CostSettings = { units: DEFAULT_UNITS, departments: DEFAULT_DEPARTMENTS, rawCategories: [] };
+      // Defaults stay in memory until explicitly saved through the audited API.
+      return seed;
+    }
+    const data = snap.data() as Partial<CostSettings>;
+    return {
+      units: data.units ?? DEFAULT_UNITS,
+      departments: data.departments ?? DEFAULT_DEPARTMENTS,
+      rawCategories: data.rawCategories ?? [],
+    };
+  });
 }
 
 export async function updateCostSettings(data: CostSettings): Promise<void> {
@@ -68,15 +69,12 @@ export async function deleteRawCategory(name: string): Promise<{ affected: numbe
    الباركود نفسه هو معرّف المستند: لا حاجة لفحص تكرار منفصل،
    والبحث عند مسح الباركود = قراءة مباشرة بالمعرّف. */
 
+/* القوائم الكاملة أدناه نسخ حية (lib/live-store.ts): تُقرأ مرة واحدة ثم تصل التعديلات وحدها،
+   بنفس الاستعلام والترتيب السابقين — بدل إعادة قراءة الجدول كاملاً في كل صفحة. */
 export function getCostItems(): Promise<CostItem[]> {
-  return cachedRead("costItems", fetchCostItems);
-}
-
-async function fetchCostItems(): Promise<CostItem[]> {
-  const snap = await getDocs(collection(db, "cost_items"));
-  return snap.docs
+  return liveDocs("costItems", "cost_items", () => collection(db, "cost_items"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CostItem))
-    .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    .sort((a, b) => a.name.localeCompare(b.name, "ar")));
 }
 
 export async function getCostItemByBarcode(barcode: string): Promise<CostItem | null> {
@@ -226,14 +224,9 @@ export async function addPurchaseSupplier(name: string): Promise<string> {
 }
 
 export function getCostIncoming(): Promise<CostIncoming[]> {
-  return cachedRead("costIncoming", fetchCostIncoming);
-}
-
-async function fetchCostIncoming(): Promise<CostIncoming[]> {
-  const snap = await getDocs(collection(db, "cost_incoming"));
-  return snap.docs
+  return liveDocs("costIncoming", "cost_incoming", () => collection(db, "cost_incoming"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CostIncoming))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
 export async function addCostIncoming(data: {
@@ -272,14 +265,9 @@ export async function addCostIncomingInvoice(data: {
    ومنه تُحسب تكلفة أصناف الأكل المرتبطة به. */
 
 export function getCostProductions(): Promise<CostProduction[]> {
-  return cachedRead("costProductions", fetchCostProductions);
-}
-
-async function fetchCostProductions(): Promise<CostProduction[]> {
-  const snap = await getDocs(collection(db, "cost_production"));
-  return snap.docs
+  return liveDocs("costProductions", "cost_production", () => collection(db, "cost_production"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CostProduction))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
 export async function addCostProduction(data: {
@@ -336,34 +324,40 @@ export async function updateProductionRecipe(barcode: string, recipe: RecipeLine
 /* ── المنصرف ───────────────────────────────────────────────── */
 
 export function getCostOutgoing(): Promise<CostOutgoing[]> {
-  return cachedRead("costOutgoing", fetchCostOutgoing);
+  return liveDocs("costOutgoing", "cost_outgoing", () => collection(db, "cost_outgoing"), (docs) => docs
+    .map((d) => ({ id: d.id, ...d.data() } as CostOutgoing))
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
-async function fetchCostOutgoing(): Promise<CostOutgoing[]> {
-  const snap = await getDocs(collection(db, "cost_outgoing"));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as CostOutgoing))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+
+/* نسخة حية لكل حفلة (lib/live-store.ts): الصفحة التي تحتاج حفلات كثيرة تفتح مستمعاً لكل
+   حفلة يُقرأ مرة واحدة؛ دخول حفلة جديدة في القائمة لا يعيد قراءة البقية. */
+function liveConcertOutgoing(concertId: string): Promise<CostOutgoing[]> {
+  return liveDocs(`cost_outgoing:${concertId}`, "cost_outgoing",
+    () => query(collection(db, "cost_outgoing"), where("concertId", "==", concertId)),
+    (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as CostOutgoing)),
+    { concertIds: [concertId] });
+}
+
+/* نفس ترتيب استعلام in السابق: حزم من 30 حفلة بترتيبها، وداخل الحزمة بمعرّف المستند */
+function inQueryOrder<T extends { id: string }>(ids: string[], perConcert: T[][]): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 30) {
+    const chunk = new Map<string, T>();
+    for (const list of perConcert.slice(i, i + 30)) for (const row of list) chunk.set(row.id, row);
+    out.push(...[...chunk.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+  }
+  return out;
 }
 
 export async function getCostOutgoingByConcert(concertId: string): Promise<CostOutgoing[]> {
-  const snap = await getDocs(
-    query(collection(db, "cost_outgoing"), where("concertId", "==", concertId))
-  );
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as CostOutgoing))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+  return (await liveConcertOutgoing(concertId)).sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
 }
 
 /** منصرف مجموعة حفلات بعينها — بنفس تقسيم الحزم */
 export async function getCostOutgoingForConcerts(ids: string[]): Promise<CostOutgoing[]> {
   if (ids.length === 0) return [];
-  const chunks: string[][] = [];
-  for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
-  const snaps = await Promise.all(
-    chunks.map((ch) => getDocs(query(collection(db, "cost_outgoing"), where("concertId", "in", ch))))
-  );
-  return snaps.flatMap((s) => s.docs.map((d) => ({ id: d.id, ...d.data() } as CostOutgoing)));
+  return inQueryOrder(ids, await Promise.all(ids.map(liveConcertOutgoing)));
 }
 
 export async function addCostOutgoing(data: {
@@ -431,11 +425,11 @@ export async function settleCostOutgoing(
   });
 }
 
-export async function getCostDamages(): Promise<CostDamage[]> {
-  const snap = await getDocs(collection(db, "cost_damage"));
-  return snap.docs
+export function getCostDamages(): Promise<CostDamage[]> {
+  // نسخة حية (lib/live-store.ts) بنفس القراءة والترتيب
+  return liveDocs("costDamages", "cost_damage", () => collection(db, "cost_damage"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CostDamage))
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
+    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
 }
 
 /** تلف داخل المستودع — يخرج من الرصيد مباشرةً بلا حفلة */

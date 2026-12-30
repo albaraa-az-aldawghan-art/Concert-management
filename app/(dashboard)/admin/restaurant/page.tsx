@@ -9,7 +9,7 @@ import { matchesDate, periodBounds } from "@/lib/date-period";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { auth } from "@/lib/firebase";
-import { api } from "@/lib/api";
+import { api, liveFetch } from "@/lib/api";
 import { downloadBlob } from "@/lib/download-file";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
@@ -151,7 +151,7 @@ export default function RestaurantPage() {
       form.append("file", importFile);
       form.append("dispenseDate", importDate);
       form.append("departmentName", importDept);
-      const res = await fetch("/api/restaurant/import", {
+      const res = await liveFetch("/api/restaurant/import", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: form,
