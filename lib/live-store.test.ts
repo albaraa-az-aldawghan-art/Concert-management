@@ -179,10 +179,15 @@ test("changing the signed-in user closes every listener and separates data", asy
   const first = liveRead("per-user", "items", src.listen, values);
   src.emit([{ id: "a", v: 1 }]);
   await first;
-  const pending = liveRead("pending", "items", fake().listen, values);
+  const pendingSrc = fake();
+  const pending = liveRead("pending", "items", pendingSrc.listen, values);
   setLiveUser("u2");
   assert.equal(src.state.stopped, 1, "the old user's listener is stopped");
-  await assert.rejects(pending);
+  // القراءة المعلّقة تُعاد باسم المستخدم الجديد ولا تُرجع بيانات القديم
+  await sleep(5);
+  assert.equal(pendingSrc.state.opened, 2, "the pending read reopens for the new user");
+  pendingSrc.emit([{ id: "u2-only", v: 1 }]);
+  assert.deepEqual(await pending, [{ id: "u2-only", v: 1 }]);
   const second = liveRead("per-user", "items", src.listen, values);
   assert.equal(src.state.opened, 2, "the new user gets a fresh listener");
   src.emit([{ id: "b", v: 2 }]);

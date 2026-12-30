@@ -10,7 +10,7 @@ import {
   type Query,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { liveConfig, liveRead, type LiveOptions, type ServerDoc } from "@/lib/live-store";
 
 /** صيغة ثابتة لبيانات مستند (المفاتيح مرتبة، والتواريخ بالثانية والنانوثانية) للمقارنة */
@@ -33,6 +33,9 @@ function normalize(value: unknown): unknown {
 /* كتابة لم تغيّر شيئاً لا يصل لها حدث: يُقرأ المستند المكتوب وحده من الخادم ويُقارن بالنسخة.
    القراءة الواحدة تُشارك بين كل النسخ التي تنتظر المستند نفسه. */
 const verifying = new Map<string, Promise<ServerDoc | null>>();
+/* القراءة تنتظر معرفة المستخدم (كما كان getDocs ينتظر المصادقة) فلا تُفتح باسم مجهول ثم تُغلق */
+liveConfig.currentUser = () => auth.authStateReady().then(() => auth.currentUser?.uid ?? null);
+
 liveConfig.verify = (collectionPath, id) => {
   const key = `${collectionPath}/${id}`;
   let pending = verifying.get(key);

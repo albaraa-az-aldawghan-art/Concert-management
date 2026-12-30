@@ -63,6 +63,8 @@ export const liveConfig = {
   verifyAfterMs: 600,
   /** يقرأ المستند من الخادم (null = غير موجود) — يضبطه lib/live-firestore.ts */
   verify: null as ((collection: string, id: string) => Promise<ServerDoc | null>) | null,
+  /** المستخدم الحالي بعد اكتمال المصادقة — يضبطه lib/live-firestore.ts */
+  currentUser: null as (() => Promise<string | null>) | null,
 };
 
 /**
@@ -272,6 +274,26 @@ export function liveRead<D, T>(
   listen: () => LiveListen<D>,
   map: (snap: LiveSnapshot<D>) => T,
   options: LiveOptions = {},
+): Promise<T> {
+  const read = () => {
+    const user = currentUser;
+    return readAs(key, collection, listen, map, options).catch((error: unknown) => {
+      // أُغلق المستمع لأن المستخدم تغيّر أثناء القراءة: تُعاد باسم المستخدم الجديد
+      if (currentUser !== user) return readAs(key, collection, listen, map, options);
+      throw error;
+    });
+  };
+  const whoami = liveConfig.currentUser;
+  if (!whoami) return read();
+  return whoami().then((uid) => { setLiveUser(uid); return read(); });
+}
+
+function readAs<D, T>(
+  key: string,
+  collection: string,
+  listen: () => LiveListen<D>,
+  map: (snap: LiveSnapshot<D>) => T,
+  options: LiveOptions,
 ): Promise<T> {
   const full = `${currentUser ?? "anon"}:${key}`;
   let entry = entries.get(full);

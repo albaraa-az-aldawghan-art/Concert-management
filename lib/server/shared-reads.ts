@@ -23,6 +23,7 @@
 import { randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import type { DocumentData, DocumentSnapshot, Firestore, Query, QueryDocumentSnapshot } from "firebase-admin/firestore";
+import { after } from "next/server";
 import { activityContext } from "@/lib/server/activity-context";
 
 export const VERSIONS_PATH = "meta/collection_versions";
@@ -141,12 +142,20 @@ export async function readVersions(db: Firestore): Promise<CollectionVersions> {
  * تقليم السجل بعد الكتابة أيضاً، فلا يكبر المستند في فترة كتابات بلا قراءات.
  * يستعمل ما قرأه الطلب إن وُجد، وإلا قراءة واحدة. فشله لا يضر.
  */
-async function pruneAfterWrite(db: Firestore): Promise<void> {
+async function pruneAfterWrite(db: Firestore, known: Promise<CollectionVersions> | undefined): Promise<void> {
   try {
-    const known = activityContext.getStore()?.versions as Promise<CollectionVersions> | undefined;
     if (known) await pruneLogs(db, await known);
     else await readVersions(db);
   } catch { /* يُعاد في طلب لاحق */ }
+}
+
+/** بعد إرسال الرد (next/server after)؛ وخارج طلب (الاختبارات والسكربتات) يُنفَّذ فوراً */
+function runAfterResponse(task: () => Promise<void>): Promise<void> | void {
+  try {
+    after(task);
+  } catch {
+    return task();
+  }
 }
 
 /** قراءة واحدة لمستند الإصدارات في كل طلب، يتشاركها كل ما يقرأه الطلب */
@@ -382,7 +391,9 @@ export async function bumpVersions(db: Firestore, writtenPaths: Iterable<string>
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await db.doc(VERSIONS_PATH).set(fields, { merge: true });
-      await pruneAfterWrite(db);
+      // التقليم لا يؤخّر الرد: يُنفَّذ بعد إرساله
+      const known = activityContext.getStore()?.versions as Promise<CollectionVersions> | undefined;
+      await runAfterResponse(() => pruneAfterWrite(db, known));
       return;
     } catch { /* إعادة المحاولة */ }
   }

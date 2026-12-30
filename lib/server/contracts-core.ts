@@ -24,11 +24,17 @@ async function buildTerms(db: Firestore, terms: TermInput[], type?: ContractType
   const out = [];
   let total = 0;
   const seen = new Set<string>();
+  // كل أصناف البنود بطلب واحد بدل طلب لكل بند — الأخطاء والترتيب كما هي
+  const barcodes = [...new Set(terms.map((t) => t.barcode))];
+  const snaps = barcodes.length
+    ? await db.getAll(...barcodes.map((barcode) => db.collection("cost_items").doc(barcode)))
+    : [];
+  const byBarcode = new Map(barcodes.map((barcode, i) => [barcode, snaps[i]]));
   for (const t of terms) {
     if (seen.has(t.barcode)) throw new ApiError("لا يمكن تكرار الصنف في بنود العقد");
     seen.add(t.barcode);
     if (!Number.isFinite(t.quantity) || t.quantity <= 0) throw new ApiError("كمية البند يجب أن تكون أكبر من صفر");
-    const snap = await db.collection("cost_items").doc(t.barcode).get();
+    const snap = byBarcode.get(t.barcode)!;
     if (!snap.exists) throw new ApiError(`صنف غير مسجّل في التكاليف: ${t.barcode}`);
     const x = snap.data()!;
     const previous = saved.find((term) => term.barcode === t.barcode);
