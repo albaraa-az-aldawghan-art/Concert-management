@@ -119,7 +119,7 @@ export default function CustomersPage() {
   const excludedUnspecified = useMemo(() => {
     if (scope.peopleMin == null && scope.peopleMax == null) return 0;
     const without = filterConcertCustomers(customers, { ...scope, peopleMin: null, peopleMax: null });
-    return without.reduce((sum, customer) => sum + customer.concerts.filter((concert) => parsePeopleCount(concert.peopleCount) == null).length, 0);
+    return without.reduce((sum, customer) => sum + customer.concerts.filter((concert) => concert.status !== "cancelled" && parsePeopleCount(concert.peopleCount) == null).length, 0);
   }, [customers, scope]);
   const filterChips = useMemo(() => {
     const chips: string[] = [];
@@ -236,7 +236,7 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {insights && <ConcertInsightsPanel headline={`${scope.recorder ? `الموظف «${scope.recorder}»` : "كل الموظفين"}${dateFrom || dateTo ? ` من ${dateFrom || "البداية"} إلى ${dateTo || "الآن"}` : ""}: ${insights.active.toLocaleString("en-US")} حفلة، مجموع الأشخاص ${insights.people.toLocaleString("en-US")} شخص`} insights={insights} access={access} canOpenConcert={can("concerts")} chips={filterChips} excludedUnspecified={excludedUnspecified}
+      {insights && <ConcertInsightsPanel headline={`${scope.recorder ? `الموظف «${scope.recorder}»` : "كل الموظفين"}${dateFrom || dateTo ? ` من ${dateFrom || "البداية"} إلى ${dateTo || "الآن"}` : ""}: ${insights.active.toLocaleString("en-US")} حفلة، مجموع الأشخاص ${insights.people.toLocaleString("en-US")} شخص`} insights={insights} access={access} canOpenConcert={can("concerts")} chips={filterChips} excludedUnspecified={excludedUnspecified} pricePeople={scope.peopleMin}
         onSelectCustomer={(id) => { setSelectedId(id); setTab("concerts"); }} />}
 
       {customers.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-400">لا توجد حفلات مسجلة لإنشاء ملفات العملاء منها.</div> : (

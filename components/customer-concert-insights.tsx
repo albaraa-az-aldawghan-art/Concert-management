@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Info, ListFilter } from "lucide-react";
-import type { ConcertInsights, MatchedConcert } from "@/lib/customer-concert-insights";
+import { priceForPeople, type ConcertInsights, type MatchedConcert } from "@/lib/customer-concert-insights";
 import type { CustomerAccess } from "@/lib/customer-permissions";
 import {
   ChartCard, ColumnChart, DataTable, RankedBars, StatTile, SERIES_COLORS, money, monthLabel,
@@ -18,9 +18,11 @@ const BUCKET_FALLBACK = "غير محدد";
 const STATUS_LABEL: Record<string, string> = { planned: "غير مؤكدة", confirmed: "مؤكدة", completed: "مكتملة", cancelled: "ملغاة" };
 const statusLabel = (status: string) => STATUS_LABEL[status] ?? status;
 
-export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, excludedUnspecified, onSelectCustomer, headline }: {
+export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, excludedUnspecified, onSelectCustomer, headline, pricePeople }: {
   /** جملة تلخّص الجواب، مثل: «الموظف س: 3 حفلات، 320 شخصاً من .. إلى ..» */
   headline?: string;
+  /** رقم «من» في فلتر الأشخاص: يُعرض متوسط سعر حفلة بهذا العدد (لمن يملك صلاحية المبالغ) */
+  pricePeople?: number | null;
   insights: ConcertInsights;
   access: CustomerAccess;
   canOpenConcert: boolean;
@@ -31,6 +33,8 @@ export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, 
 }) {
   const [open, setOpen] = useState(true);
   const i = insights;
+  const pricing = access.financial ? priceForPeople(i, pricePeople ?? null) : null;
+  const showPrice = pricing != null;
   const showMonths = i.byMonth.length >= 2;
   const bucketNames = i.buckets.map((b) => b.label);
   const bucketCounts = i.buckets.map((b) => b.count);
@@ -81,10 +85,16 @@ export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, 
 
       {headline && <p className="rounded-xl bg-[#1C2D50] px-4 py-3 text-sm font-bold leading-7 text-white">{headline}</p>}
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${showPrice ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
         <StatTile label="حفلات مطابقة" value={money(i.active)} unit="حفلة" hint={`${money(i.customers)} عميل${i.cancelled ? ` · ${i.cancelled} ملغاة لا تدخل في الأرقام` : ""}`} />
-        <StatTile label="إجمالي الأشخاص" value={money(i.people)} unit="شخص" />
-        <StatTile label="متوسط الأشخاص للحفلة" value={money(i.averagePeople)} unit="شخص" hint={i.minPeople != null ? `من ${money(i.minPeople)} إلى ${money(i.maxPeople)}` : "لا أعداد مسجَّلة"} />
+        <StatTile label="إجمالي الأشخاص" value={money(i.people)} unit="شخص" hint={i.withPeople ? `في ${money(i.withPeople)} حفلة بعدد مسجَّل` : undefined} />
+        <StatTile label="أصغر وأكبر حفلة" unit="شخص"
+          value={i.minPeople == null ? "—" : i.minPeople === i.maxPeople ? money(i.minPeople) : `${money(i.minPeople)} – ${money(i.maxPeople)}`}
+          hint={i.minPeople == null ? "لا أعداد مسجَّلة" : undefined} />
+        {showPrice && pricing && (
+          <StatTile label={`متوسط سعر حفلة ${money(pricing.people)} شخص`} value={money(pricing.price)}
+            hint={`سعر الشخص ${money(pricing.perPerson, 2)} · من ${money(pricing.concerts)} حفلة${pricing.unpriced ? ` · ${pricing.unpriced} بلا قيمة لم تُحسب` : ""}`} />
+        )}
         {access.financial
           ? <StatTile label="قيمة الحفلات" value={money(i.value)} hint={`محصَّل ${money(i.collected)} · متبقي ${money(i.remaining)}`} tone={i.remaining > 0 ? "warn" : "good"} />
           : <StatTile label="عملاء" value={money(i.customers)} unit="عميل" />}
@@ -95,7 +105,7 @@ export function ConcertInsightsPanel({ insights, access, canOpenConcert, chips, 
           <Info size={14} className="mt-1 shrink-0 text-[#3A5490]" />
           <span>
             {excludedUnspecified > 0 && <>استُبعدت <b>{excludedUnspecified}</b> حفلة لأن عدد أشخاصها غير مسجَّل في النظام. </>}
-            {i.unspecified > 0 && <><b>{i.unspecified}</b> حفلة ظاهرة بلا عدد أشخاص ولا تدخل في مجموع الأشخاص ومتوسطه.</>}
+            {i.unspecified > 0 && <><b>{i.unspecified}</b> حفلة ظاهرة بلا عدد أشخاص ولا تدخل في مجموع الأشخاص.</>}
           </span>
         </p>
       )}

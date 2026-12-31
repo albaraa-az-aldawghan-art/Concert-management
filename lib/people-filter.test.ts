@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConcertCustomerSummary, CustomerConcertSummary } from "@/lib/firestore/customers";
 import { filterConcertCustomers, hasConcertScope, type CustomerFilters } from "./customer-list";
-import { buildConcertInsights } from "./customer-concert-insights";
+import { buildConcertInsights, priceForPeople } from "./customer-concert-insights";
 import { parsePeopleCount, parsePeopleLimit, peopleInRange } from "./people-count";
 
 const none: CustomerFilters = { search: "", period: "", frequency: "", financial: "", recorder: "" };
@@ -101,7 +101,6 @@ test("ملخص النتيجة يحسب الأشخاص بأقل رقم ويفصل
   assert.equal(i.active, 3);
   assert.equal(i.cancelled, 1);
   assert.equal(i.people, 350);
-  assert.equal(i.averagePeople, 175);
   assert.equal(i.minPeople, 100);
   assert.equal(i.maxPeople, 250);
   assert.equal(i.unspecified, 1);
@@ -110,4 +109,37 @@ test("ملخص النتيجة يحسب الأشخاص بأقل رقم ويفصل
   assert.equal(i.buckets.find((b) => b.label === "200–299")!.count, 1);
   assert.equal(i.byCreator[0].name, "سعد");
   assert.equal(i.byCreator[0].count, 2);
+});
+
+test("الحفلة الملغاة لا تظهر في نتيجة أي فلتر حفلات ولا تُحسب", () => {
+  const c = customer("a", [
+    concert("c1", { peopleCount: "25", price: 5000 }),
+    concert("c2", { peopleCount: "25", status: "cancelled", price: 9000, refundAmount: 100 }),
+  ]);
+  const only = customer("b", [concert("c3", { peopleCount: "22", status: "cancelled" })]);
+  const result = filterConcertCustomers([c, only], { ...none, peopleMin: 20, peopleMax: 30 });
+  assert.deepEqual(result.map((x) => x.id), ["a"]);
+  assert.deepEqual(result[0].concerts.map((x) => x.id), ["c1"]);
+  assert.equal(result[0].cancelledCount, 0);
+  assert.equal(filterConcertCustomers([c], { ...none, recorder: "سعد" })[0].concerts.length, 1);
+  // بلا فلتر حفلات تبقى الملغاة في ملف العميل كما هي
+  assert.equal(filterConcertCustomers([c], none)[0].concerts.length, 2);
+});
+
+test("متوسط سعر حفلة بعدد «من»: متوسط سعر الشخص × العدد", () => {
+  const rows = [customer("a", [
+    concert("c1", { peopleCount: "20", price: 4000 }),
+    concert("c2", { peopleCount: "25-30", price: 4750 }),
+    concert("c3", { peopleCount: "30", price: 5400 }),
+    concert("c4", { peopleCount: "24", price: 0 }),
+    concert("c5", { peopleCount: null, price: 9999 }),
+    concert("c6", { peopleCount: "20", price: 99999, status: "cancelled" }),
+  ])];
+  const p = priceForPeople(buildConcertInsights(rows), 20)!;
+  assert.equal(p.perPerson, 190); // (200 + 190 + 180) ÷ 3
+  assert.equal(p.price, 3800);
+  assert.equal(p.concerts, 3);
+  assert.equal(p.unpriced, 1);
+  assert.equal(priceForPeople(buildConcertInsights(rows), null), null);
+  assert.equal(priceForPeople(buildConcertInsights([customer("b", [concert("x", { peopleCount: "20", price: 0 })])]), 20), null);
 });

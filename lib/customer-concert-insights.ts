@@ -25,7 +25,6 @@ export interface ConcertInsights {
   people: number;
   withPeople: number;
   withoutPeople: number;
-  averagePeople: number;
   minPeople: number | null;
   maxPeople: number | null;
   value: number;
@@ -83,7 +82,6 @@ export function buildConcertInsights(customers: ConcertCustomerSummary[]): Conce
     people: peopleTotal,
     withPeople: counted.length,
     withoutPeople: live.length - counted.length,
-    averagePeople: counted.length ? Math.round(peopleTotal / counted.length) : 0,
     minPeople: counted.length ? Math.min(...counted.map((c) => c.people!)) : null,
     maxPeople: counted.length ? Math.max(...counted.map((c) => c.people!)) : null,
     value: r2(live.reduce((s, c) => s + c.price, 0)),
@@ -94,4 +92,28 @@ export function buildConcertInsights(customers: ConcertCustomerSummary[]): Conce
     byCreator: [...creators.values()].map((c) => ({ ...c, value: r2(c.value) })).sort((a, b) => b.count - a.count || b.value - a.value),
     byMonth: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
   };
+}
+
+export interface PriceForPeople {
+  /** عدد الأشخاص الذي يُسعَّر عليه (رقم «من» في الفلتر) */
+  people: number;
+  /** متوسط سعر الشخص: متوسط (قيمة الحفلة ÷ أشخاصها) */
+  perPerson: number;
+  /** متوسط سعر حفلة بهذا العدد = متوسط سعر الشخص × العدد */
+  price: number;
+  /** الحفلات الداخلة في الحساب: غير ملغاة، عددها مسجَّل، وقيمتها أكبر من صفر */
+  concerts: number;
+  /** حفلات مطابقة بلا قيمة (صفر) لم تدخل في الحساب */
+  unpriced: number;
+}
+
+/** متوسط سعر حفلة لعدد أشخاص معيّن، من الحفلات المطابقة: لكل حفلة سعر
+ *  الشخص = قيمتها ÷ أشخاصها، ثم متوسطها × العدد المطلوب. */
+export function priceForPeople(insights: ConcertInsights, people: number | null): PriceForPeople | null {
+  if (people == null || people <= 0) return null;
+  const counted = insights.concerts.filter((c) => c.active && c.people != null && c.people > 0);
+  const priced = counted.filter((c) => c.price > 0);
+  if (priced.length === 0) return null;
+  const perPerson = priced.reduce((s, c) => s + c.price / c.people!, 0) / priced.length;
+  return { people, perPerson: r2(perPerson), price: r2(perPerson * people), concerts: priced.length, unpriced: counted.length - priced.length };
 }

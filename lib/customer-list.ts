@@ -34,10 +34,12 @@ function dateOnly(value: string | null): string {
 
 /** يُبقي في كل عميل الحفلات المطابقة فقط ويعيد حساب أرقامه منها.
  *  التاريخ وعدد الأشخاص ومنشئ الحفلة شروط على **الحفلة** لا على العميل، فعميل
- *  له ثلاث حفلات ويطابق واحدة منها يظهر بتلك الحفلة وأرقامها وحدها. */
+ *  له ثلاث حفلات ويطابق واحدة منها يظهر بتلك الحفلة وأرقامها وحدها.
+ *  الحفلة الملغاة لا تطابق أي فلتر حفلات: لا تظهر في النتيجة ولا تُحسب. */
 export function scopeCustomersByConcert(
   customers: ConcertCustomerSummary[],
   scope: Pick<CustomerFilters, "dateFrom" | "dateTo" | "recorder" | "peopleMin" | "peopleMax">,
+  { keepCancelled = false }: { keepCancelled?: boolean } = {},
 ): ConcertCustomerSummary[] {
   if (!hasConcertScope(scope)) return customers;
   const { dateFrom = "", dateTo = "", recorder = "", peopleMin = null, peopleMax = null } = scope;
@@ -45,6 +47,7 @@ export function scopeCustomersByConcert(
 
   return customers.flatMap((customer) => {
     const concerts = customer.concerts.filter((concert) => {
+      if (!keepCancelled && concert.status === "cancelled") return false;
       if (dateFrom || dateTo) {
         const date = dateOnly(concert.date);
         if (!date) return false;
@@ -88,15 +91,16 @@ export function scopeCustomersToConcertDates(
   dateFrom = "",
   dateTo = "",
 ): ConcertCustomerSummary[] {
-  return scopeCustomersByConcert(customers, { dateFrom, dateTo, recorder: "" });
+  return scopeCustomersByConcert(customers, { dateFrom, dateTo, recorder: "" }, { keepCancelled: true });
 }
 
 export function filterConcertCustomers(
   customers: ConcertCustomerSummary[],
   filters: CustomerFilters,
   now = new Date(),
+  options: { keepCancelled?: boolean } = {},
 ) {
-  customers = scopeCustomersByConcert(customers, filters);
+  customers = scopeCustomersByConcert(customers, filters, options);
   const query = filters.search.trim().toLocaleLowerCase("ar");
   return customers.filter((customer) => {
     const searchable = [
