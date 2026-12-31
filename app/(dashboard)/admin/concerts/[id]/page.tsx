@@ -214,12 +214,14 @@ export default function AdminConcertDetailPage() {
       getCostSettings().catch(() => ({ units: [], departments: [] })),
     ]);
     // المرتبط يُحسب من الحفلات القادمة وحدها — لا يُقرأ الأرشيف
-    const upIds = allConcertsData
-      .filter((c) => c.id !== id && normalizeStatus(c.status) !== "cancelled" && normalizeStatus(c.status) !== "completed")
+    const upAll = allConcertsData
+      .filter((c) => normalizeStatus(c.status) !== "cancelled" && normalizeStatus(c.status) !== "completed")
       .map((c) => c.id);
+    const upIds = upAll.filter((cid) => cid !== id);
+    // المجموعات تُبنى من كل القادمة (مع هذه الحفلة) فتتشاركها صفحات الحفلات كلها؛ والنتيجة للأخرى وحدها
     const [allFoodData, allOutgoingData] = await Promise.all([
-      getConcertFoodForConcerts(upIds).catch(() => [] as ConcertFood[]),
-      getCostOutgoingForConcerts(upIds).catch(() => [] as CostOutgoing[]),
+      getConcertFoodForConcerts(upIds, upAll).catch(() => [] as ConcertFood[]),
+      getCostOutgoingForConcerts(upIds, upAll).catch(() => [] as CostOutgoing[]),
     ]);
     setConcert(concertData);
     setItems(itemsData);

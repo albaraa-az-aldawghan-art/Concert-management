@@ -19,6 +19,7 @@ import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { FoodCategory, ConcertFood } from "@/types";
 import { liveDocs } from "@/lib/live-firestore";
+import { concertGroups, orderByConcerts } from "@/lib/concert-groups";
 
 /* أقسام الأكل القديمة — حلّت محلّها منتجات البيع. تبقى القراءة لأن
    حفلات سابقة تشير إليها، وأُزيلت كل كتابة عليها. */
@@ -52,8 +53,7 @@ export async function updateFoodCategoriesOrder(orderedIds: string[]): Promise<v
 }
 
 
-/* نسخة حية لكل حفلة (lib/live-store.ts): الصفحة التي تحتاج حفلات كثيرة تفتح مستمعاً لكل
-   حفلة يُقرأ مرة واحدة؛ دخول حفلة جديدة في القائمة لا يعيد قراءة البقية. */
+/* نسخة حية لأصناف حفلة واحدة (lib/live-store.ts) — لصفحة الحفلة نفسها */
 function liveConcertFood(concertId: string): Promise<ConcertFood[]> {
   return liveDocs(`concert_food:${concertId}`, "concert_food",
     () => query(collection(db, "concert_food"), where("concertId", "==", concertId)),
@@ -61,15 +61,12 @@ function liveConcertFood(concertId: string): Promise<ConcertFood[]> {
     { concertIds: [concertId] });
 }
 
-/* نفس ترتيب استعلام in السابق: حزم من 30 حفلة بترتيبها، وداخل الحزمة بمعرّف المستند */
-function inQueryOrder<T extends { id: string }>(ids: string[], perConcert: T[][]): T[] {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += 30) {
-    const chunk = new Map<string, T>();
-    for (const list of perConcert.slice(i, i + 30)) for (const row of list) chunk.set(row.id, row);
-    out.push(...[...chunk.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
-  }
-  return out;
+/* نسخة حية لمجموعة ثابتة من الحفلات (lib/concert-groups.ts): مستمع واحد بشرط in بدل مستمع لكل حفلة */
+function liveConcertFoodGroup(group: string[]): Promise<ConcertFood[]> {
+  return liveDocs(`concert_food:in:${group.join(",")}`, "concert_food",
+    () => query(collection(db, "concert_food"), where("concertId", "in", group)),
+    (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as ConcertFood)),
+    { concertIds: group });
 }
 
 export async function getConcertFood(concertId: string): Promise<ConcertFood[]> {
@@ -83,11 +80,13 @@ export async function getAllConcertFood(): Promise<ConcertFood[]> {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as ConcertFood));
 }
 
-/** أصناف أكل مجموعة حفلات بعينها — Firestore يقبل 30 قيمة في in،
- *  فتُقسَّم المعرّفات إلى حزم. */
-export async function getConcertFoodForConcerts(ids: string[]): Promise<ConcertFood[]> {
+/** أصناف أكل مجموعة حفلات بعينها، بالترتيب نفسه السابق.
+ *  listenIds: الحفلات التي تُبنى منها المجموعات (تشمل ids) — صفحة الحفلة تمرّر كل القادمة
+ *  مع حفلتها حتى تتشارك المجموعات نفسها مع بقية الصفحات، ثم لا يُرجع إلا ما يخص ids. */
+export async function getConcertFoodForConcerts(ids: string[], listenIds: readonly string[] = ids): Promise<ConcertFood[]> {
   if (ids.length === 0) return [];
-  return inQueryOrder(ids, await Promise.all(ids.map(liveConcertFood)));
+  const lists = await Promise.all(concertGroups([...listenIds, ...ids]).map(liveConcertFoodGroup));
+  return orderByConcerts(ids, lists.flat());
 }
 
 /**

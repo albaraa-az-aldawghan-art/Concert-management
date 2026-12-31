@@ -17,6 +17,7 @@ import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { CostItem, CostIncoming, CostOutgoing, CostSettings, CostDepartment, CostProduction, CostDamage, RecipeLine, OutgoingChannel } from "@/types";
 import { liveDoc, liveDocs } from "@/lib/live-firestore";
+import { concertGroups, orderByConcerts } from "@/lib/concert-groups";
 
 /* ── إعدادات التكاليف (الوحدات والأقسام) ────────────────────── */
 
@@ -330,8 +331,7 @@ export function getCostOutgoing(): Promise<CostOutgoing[]> {
 }
 
 
-/* نسخة حية لكل حفلة (lib/live-store.ts): الصفحة التي تحتاج حفلات كثيرة تفتح مستمعاً لكل
-   حفلة يُقرأ مرة واحدة؛ دخول حفلة جديدة في القائمة لا يعيد قراءة البقية. */
+/* نسخة حية لمنصرف حفلة واحدة (lib/live-store.ts) — لصفحة الحفلة نفسها */
 function liveConcertOutgoing(concertId: string): Promise<CostOutgoing[]> {
   return liveDocs(`cost_outgoing:${concertId}`, "cost_outgoing",
     () => query(collection(db, "cost_outgoing"), where("concertId", "==", concertId)),
@@ -339,25 +339,23 @@ function liveConcertOutgoing(concertId: string): Promise<CostOutgoing[]> {
     { concertIds: [concertId] });
 }
 
-/* نفس ترتيب استعلام in السابق: حزم من 30 حفلة بترتيبها، وداخل الحزمة بمعرّف المستند */
-function inQueryOrder<T extends { id: string }>(ids: string[], perConcert: T[][]): T[] {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += 30) {
-    const chunk = new Map<string, T>();
-    for (const list of perConcert.slice(i, i + 30)) for (const row of list) chunk.set(row.id, row);
-    out.push(...[...chunk.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
-  }
-  return out;
+/* نسخة حية لمجموعة ثابتة من الحفلات (lib/concert-groups.ts): مستمع واحد بشرط in بدل مستمع لكل حفلة */
+function liveOutgoingGroup(group: string[]): Promise<CostOutgoing[]> {
+  return liveDocs(`cost_outgoing:in:${group.join(",")}`, "cost_outgoing",
+    () => query(collection(db, "cost_outgoing"), where("concertId", "in", group)),
+    (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as CostOutgoing)),
+    { concertIds: group });
 }
 
 export async function getCostOutgoingByConcert(concertId: string): Promise<CostOutgoing[]> {
   return (await liveConcertOutgoing(concertId)).sort((a, b) => b.createdAt.seconds - a.createdAt.seconds);
 }
 
-/** منصرف مجموعة حفلات بعينها — بنفس تقسيم الحزم */
-export async function getCostOutgoingForConcerts(ids: string[]): Promise<CostOutgoing[]> {
+/** منصرف مجموعة حفلات بعينها، بالترتيب نفسه السابق — listenIds كما في getConcertFoodForConcerts */
+export async function getCostOutgoingForConcerts(ids: string[], listenIds: readonly string[] = ids): Promise<CostOutgoing[]> {
   if (ids.length === 0) return [];
-  return inQueryOrder(ids, await Promise.all(ids.map(liveConcertOutgoing)));
+  const lists = await Promise.all(concertGroups([...listenIds, ...ids]).map(liveOutgoingGroup));
+  return orderByConcerts(ids, lists.flat());
 }
 
 export async function addCostOutgoing(data: {
