@@ -3,6 +3,8 @@
 // الاستعمال: QA_SNAPSHOT=tmp/before.json QA_FILTER=^/admin/concerts/demo$ npm run test:platform
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 const FIXED_NOW = Date.UTC(2026, 11, 20, 9, 0, 0);
 
@@ -33,7 +35,8 @@ export async function snapshot(browser, origin, prepare, routes, file) {
     await page.setViewport({width: 1440, height: 900, deviceScaleFactor: 1});
     await page.evaluateOnNewDocument(prepare);
     await page.evaluateOnNewDocument(freeze, FIXED_NOW);
-    page.on('dialog', (d) => d.dismiss());
+    // تنبيه مغادرة صفحة فيها تعديل غير محفوظ يُقبل كي تُفتح نسخة جديدة؛ وما عداه من تأكيدات يُرفض
+    page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()));
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
@@ -91,6 +94,12 @@ export async function snapshot(browser, origin, prepare, routes, file) {
       }
       result.buttons.push(entry);
       process.stdout.write(`\r${route}: ${i + 1}/${mainCount}`);
+    }
+    // QA_FLOW=ملف: مسار تعبئة يُشغَّل بعد الضغطات (يصدّر دالة تستلم الصفحة) — يغطي ما تحتاجه الكتابة لا الضغط وحده
+    if (process.env.QA_FLOW) {
+      await load();
+      const flow = (await import(pathToFileURL(path.resolve(process.env.QA_FLOW)).href)).default;
+      result.flow = await flow(page);
     }
     result.errors = [...new Set(errors)];
     out[route] = result;

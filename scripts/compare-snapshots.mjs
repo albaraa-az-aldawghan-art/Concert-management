@@ -14,6 +14,8 @@ for (const route of new Set([...Object.keys(a), ...Object.keys(b)])) {
   if (x.base !== y.base) report(route + ' الشكل', x.base, y.base);
   if (JSON.stringify(x.calls) !== JSON.stringify(y.calls)) report(route + ' طلبات التحميل', x.calls, y.calls);
   if (JSON.stringify(x.errors) !== JSON.stringify(y.errors)) report(route + ' الأخطاء', x.errors, y.errors);
+  for (const key of Object.keys({ ...x.flow, ...y.flow }))
+    if (JSON.stringify(x.flow?.[key]) !== JSON.stringify(y.flow?.[key])) report(`${route} مسار التعبئة: ${key}`, x.flow?.[key], y.flow?.[key]);
   const n = Math.max(x.buttons.length, y.buttons.length);
   for (let i = 0; i < n; i++) {
     const p = x.buttons[i], q = y.buttons[i];

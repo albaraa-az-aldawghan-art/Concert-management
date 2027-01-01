@@ -65,7 +65,7 @@ firestore.rules     قواعد حماية قاعدة البيانات
 | `npm test` | اختبارات المنطق (`lib/**/*.test.ts`) |
 | `npm run lint` | فحص الكود |
 | `npm run test:platform` | فحص واجهات الصفحات ببيانات وهمية دون اتصال (أضف `--dark` للوضع الداكن) |
-| `QA_SNAPSHOT=tmp/a.json QA_FILTER=^/المسار$ npm run test:platform` | لقطة سلوك صفحة (شكلها وكل زر ونافذة وطلباتها)؛ قارن لقطتين بـ `node scripts/compare-snapshots.mjs tmp/a.json tmp/b.json` قبل إعادة ترتيب كود الصفحة وبعده |
+| `QA_SNAPSHOT=tmp/a.json QA_FILTER=^/المسار$ npm run test:platform` | لقطة سلوك صفحة (شكلها وكل زر ونافذة وطلباتها)؛ قارن لقطتين بـ `node scripts/compare-snapshots.mjs tmp/a.json tmp/b.json` قبل إعادة ترتيب كود الصفحة وبعده. أضف `QA_FLOW=ملف.mjs` لمسار تعبئة (دالة تستلم الصفحة) يغطي الكتابة في الحقول والحفظ |
 | `npx tsx scripts/build-dark-theme.ts` | يولّد `app/theme-dark.css` بعد تغيير ألوان الواجهة |
 
 ## النشر
