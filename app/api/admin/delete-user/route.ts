@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { withActivityResponse } from "@/lib/server/guard";
 import type { Firestore } from "firebase-admin/firestore";
+import { adminTargetError } from "@/lib/user-management";
 
 async function callerHasUsersFeature(db: Firestore, uid: string, feature: string): Promise<boolean> {
   const callerDoc = await db.collection("users").doc(uid).get();
@@ -45,6 +46,12 @@ async function handlePost(req: NextRequest): Promise<NextResponse> {
     if (decoded.uid === targetUid) {
       return NextResponse.json({ error: "لا يمكنك حذف حسابك الحالي" }, { status: 400 });
     }
+    const [callerSnap, targetSnap] = await Promise.all([
+      adminDb.collection("users").doc(decoded.uid).get(),
+      adminDb.collection("users").doc(targetUid).get(),
+    ]);
+    const blocked = adminTargetError(callerSnap.data()?.role === "admin", targetSnap.data()?.role, "حذف");
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 403 });
 
     // Remove BOTH the Auth account (frees the email) and the Firestore doc
     await adminAuth.deleteUser(targetUid).catch(() => {}); // may already be gone

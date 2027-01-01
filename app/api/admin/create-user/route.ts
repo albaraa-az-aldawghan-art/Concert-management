@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { withActivityResponse } from "@/lib/server/guard";
 import type { Firestore } from "firebase-admin/firestore";
+import { assignableRoleError } from "@/lib/user-management";
 
 // Creating users client-side is broken by design: createUserWithEmailAndPassword
 // switches the admin's session to the new user, whose Firestore write is then
@@ -48,6 +49,12 @@ async function handlePost(req: NextRequest): Promise<NextResponse> {
     if (!(await callerHasUsersFeature(adminDb, decoded.uid, "create"))) {
       return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     }
+    /* الدور من القائمة المسموحة وحدها: صلاحية «إضافة موظف» لا تنشئ حساب مدير */
+    const roleError = assignableRoleError(role, customRoleId);
+    if (roleError) return NextResponse.json({ error: roleError }, { status: 403 });
+    if (role === "custom" && !(await adminDb.collection("custom_roles").doc(customRoleId).get()).exists) {
+      return NextResponse.json({ error: "الدور المخصص غير موجود" }, { status: 400 });
+    }
 
     // Does this email already have an Auth account?
     let uid: string | null = null;
@@ -76,7 +83,7 @@ async function handlePost(req: NextRequest): Promise<NextResponse> {
       name,
       email,
       role,
-      customRoleId: customRoleId ?? null,
+      customRoleId: role === "custom" ? customRoleId : null,
       createdAt: new Date(),
       createdBy: decoded.uid,
     });

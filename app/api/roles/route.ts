@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { ApiError, handle, requireCaller, require_, str } from "@/lib/server/guard";
 import { PERMISSION_CATALOG } from "@/lib/permissions-catalog";
+import { ownRoleEditError } from "@/lib/user-management";
 
 export async function POST(req: NextRequest) {
   return handle(async () => {
@@ -10,6 +11,9 @@ export async function POST(req: NextRequest) {
     const id = body.id == null ? null : str(body.id, "معرّف الدور");
     if (id?.includes("/")) throw new ApiError("معرّف غير صحيح");
     require_(caller, "users", id ? "roles_edit" : "roles_create", "إدارة الأدوار");
+    // من يعدّل دوره هو يمنح نفسه ما يشاء — يعدّله المدير أو من يحمل دوراً آخر
+    const ownRole = ownRoleEditError(caller.isAdmin, caller.roleDocId, id);
+    if (ownRole) throw new ApiError(ownRole, 403);
     const data = body.data;
     if (!data || typeof data !== "object") throw new ApiError("بيانات الدور غير صحيحة");
     const patch: Record<string, unknown> = {};

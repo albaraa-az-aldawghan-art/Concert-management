@@ -757,7 +757,8 @@ export default function AdminConcertDetailPage() {
     setSaving(true);
     try {
       const oldDesc = formatDate(concert.date);
-      const oldDateISO = concert.date?.toDate().toISOString().split("T")[0] ?? "";
+      // يوم الرياض: toISOString يعطي يوم غرينتش، فحفلة الساعة 12 ليلاً تُسجَّل بيوم قبلها
+      const oldDateISO = concert.date ? riyadhDateString(concert.date.toDate()) : "";
       // editDate is datetime-local ("YYYY-MM-DDTHH:mm") — keeps the concert time
       const newTimestamp = Timestamp.fromDate(new Date(editDate));
       await updateConcert(concert.id, { date: newTimestamp });

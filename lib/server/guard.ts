@@ -36,6 +36,8 @@ export interface Caller {
   /** هل يفتح هذه الصفحة أصلاً؟ العرض وحده يكفي — لا تلزم ميزة */
   can: (page: PermissionPage) => boolean;
   isAdmin: boolean;
+  /** مستند الدور الذي يحمله (مخصص أو جاهز)، null للمدير */
+  roleDocId: string | null;
   /** بيانات حساب المستخدم كما قُرئت في التحقق — لا حاجة لقراءتها مرة ثانية */
   profile: { name?: string; email?: string };
 }
@@ -119,7 +121,7 @@ export async function requireCaller(
     context.ref = ref;
   }
   const profile = userSnap.data() as { name?: string; email?: string };
-  return { uid, role: user.role, db, feat, can, isAdmin, profile };
+  return { uid, role: user.role, db, feat, can, isAdmin, roleDocId: roleDocId ?? null, profile };
 }
 
 /** يرمي إن لم يملك المستخدم الميزة — الرسالة تذكر ما ينقصه */

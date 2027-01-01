@@ -1,3 +1,4 @@
+import { riyadhDateString } from "@/lib/event-date";
 import ExcelJS from "exceljs";
 import type { ConcertCustomerSummary } from "@/lib/firestore/customers";
 import { downloadBlob } from "@/lib/download-file";
@@ -137,5 +138,5 @@ export async function downloadCustomersWorkbook(customers: ConcertCustomerSummar
   const blob = new Blob([new Uint8Array(buffer)], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
-  downloadBlob(blob, `عملاء-الحفلات-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  downloadBlob(blob, `عملاء-الحفلات-${riyadhDateString(new Date())}.xlsx`);
 }

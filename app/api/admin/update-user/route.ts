@@ -3,10 +3,11 @@
 import { NextRequest } from "next/server";
 import { getAdminAuth } from "@/lib/firebase-admin";
 import { ApiError, handle, requireCaller, require_, str } from "@/lib/server/guard";
+import { ASSIGNABLE_ROLES, adminTargetError } from "@/lib/user-management";
 
-/* الأدوار التي يجوز إسنادها من الواجهة. «admin» ليس منها عمداً:
+/* الأدوار التي يجوز إسنادها من الواجهة (ASSIGNABLE_ROLES). «admin» ليس منها عمداً:
    ترقية حساب إلى أدمن أو تنزيله تجاوزٌ للصلاحيات، فتبقى خارج هذا المسار. */
-const ASSIGNABLE = ["warehouse_manager", "supervisor", "employee", "kitchen", "custom"];
+const ASSIGNABLE: readonly string[] = ASSIGNABLE_ROLES;
 
 export async function POST(req: NextRequest) {
   return handle(async () => {
@@ -21,6 +22,9 @@ export async function POST(req: NextRequest) {
     const targetSnap = await targetRef.get();
     if (!targetSnap.exists) throw new ApiError("الموظف غير مسجّل", 404);
     const target = targetSnap.data() as { role: string };
+    /* كلمة مرور المدير واسمه لا يغيّرهما من يملك صلاحية الموظفين وحدها — وإلا دخل بحسابه */
+    const blocked = adminTargetError(caller.isAdmin, target.role, "تعديل");
+    if (blocked) throw new ApiError(blocked, 403);
 
     if (newPassword) {
       if (typeof newPassword !== "string" || newPassword.length < 6) {

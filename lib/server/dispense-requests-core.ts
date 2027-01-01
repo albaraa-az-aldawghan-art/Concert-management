@@ -12,6 +12,7 @@
 
 import { Timestamp, Firestore, DocumentReference } from "firebase-admin/firestore";
 import { ApiError } from "@/lib/server/guard";
+import { riyadhDateString } from "@/lib/event-date";
 import { svcAddOutgoing, svcSettleOutgoing } from "@/lib/server/costs-core";
 import { svcSendOrder } from "@/lib/server/kitchen-core";
 
@@ -76,7 +77,7 @@ async function returnExcess(db: Firestore, concertId: string, barcode: string, e
       returnedQty: take,
       damagedQty: 0,
       reason: "",
-      damageDate: new Date().toISOString().slice(0, 10),
+      damageDate: riyadhDateString(new Date()), // يوم الرياض لا غرينتش
       createdBy: "system",
     });
     left = r2(left - take);
@@ -253,7 +254,8 @@ export async function approveDispenseRequest(
     throw new ApiError("الحفلة ملغاة — لا يُصرف عليها");
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  // يوم الرياض: الخادم بتوقيت غرينتش، فالصرف بين 12 و3 فجراً كان يُسجَّل بيوم قبله
+  const today = riyadhDateString(new Date());
   const createdIds: string[] = [];
 
   try {

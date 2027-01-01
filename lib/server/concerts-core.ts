@@ -1,5 +1,6 @@
 import { Timestamp, Firestore } from "firebase-admin/firestore";
 import { ApiError } from "@/lib/server/guard";
+import { riyadhDateString } from "@/lib/event-date";
 import { syncDispenseRequest } from "@/lib/server/dispense-requests-core";
 import { svcSettleOutgoing } from "@/lib/server/costs-core";
 import { svcReleaseConcertStock } from "@/lib/server/stock-core";
@@ -276,7 +277,7 @@ export async function svcCancelConcert(
       returnedQty: st.returnedQty,
       damagedQty: st.damagedQty,
       reason: st.reason || d.reason || "إلغاء الحفلة",
-      damageDate: new Date().toISOString().slice(0, 10),
+      damageDate: riyadhDateString(new Date()), // يوم الرياض لا غرينتش
       createdBy: "system",
     });
   }
