@@ -30,7 +30,14 @@ export const firestore = `
     custom_roles:{...general,permissions:{finances:['receipts_view','expenses_view']}},
     concerts:{...general,name:'مناسبة تجريبية',concertNumber:342,clientName:'عميل تجريبي',peopleCount:'150',venueName:'قاعة المناسبات',price:143200.5,deposit:4500,clientPhone:'0500000000',employeeIds:['demo'],supervisorIds:['demo'],status:'confirmed',vatRate:15},
     contracts:{...general,contractNumber:13,status:'active',startDate:'2026-01-01',endDate:'2027-01-01',terms:[],totalValue:43000,paid:2400,vatRate:15},
-    cost_items:{...general,kind:'raw',barcode:'RICE',unit:'كجم',purchaseUnit:'كيس',purchaseToIssue:10,balance:25,minimumStock:4,sections:['restaurant']},
+    // مجموعة بعدة مستندات تُكتب قائمة — كل عنصر بمعرّفه
+    cost_items:[
+      {...general,id:'RICE',kind:'raw',barcode:'RICE',unit:'كجم',purchaseUnit:'كيس',purchaseToIssue:10,balance:25,minimumStock:4,sections:['restaurant'],barcodeSource:'supplier',totalIn:40,totalOut:15,totalInValue:370},
+      {...general,id:'MIX1',name:'خلطة أرز جاهزة',kind:'produced',unit:'قدر',barcodeSource:'generated',totalIn:6,totalOut:1,totalInValue:222,minimumStock:2,salesSections:['demo'],productionDate:'2026-12-01',expiryDate:'2026-12-04',
+        productionRecipe:[{barcode:'RICE',itemName:'بيانات تجريبية لاختبار العرض',unit:'كجم',qty:5,perQty:1}]},
+      {...general,id:'SALE1',name:'عصير طازج',kind:'sale',unit:'كوب',barcodeSource:'generated',totalIn:0,totalOut:0,salesChannel:'restaurant'}
+    ],
+    cost_production:{...general,outputBarcode:'MIX1',outputName:'خلطة أرز جاهزة',outputUnit:'قدر',outputQty:3,inputs:[{barcode:'RICE',itemName:'بيانات تجريبية لاختبار العرض',unit:'كجم',qty:15,unitCost:9.25,totalCost:138.75}],totalCost:138.75,unitCost:46.25,productionDate:'2026-12-01',expiryDate:'2026-12-04',notes:null},
     packages:{...general,items:[{itemName:'وجبة',barcode:'RICE',quantity:2}],materials:[]},
     warehouse_items:{...general,barcode:'CHAIR',type:"internal",totalCount:220,availableCount:120},
     // سجلات الحفلة — تملأ أقسام صفحة الحفلة كلها لا بطاقتها العلوية وحدها
@@ -45,17 +52,18 @@ export const firestore = `
     expense_settings:{...general,types:[{name:'نقل',kind:'transport'},{name:'عمالة',kind:'labor'}]},
     cost_settings:{...general,units:['كجم','حبة'],departments:[{name:'المطبخ'}]}
   };
-  const snapshot=(name,id='demo')=>({id,exists:()=>!!data[name],data:()=>data[name]});
+  const rows=name=>Array.isArray(data[name])?data[name]:data[name]?[data[name]]:[];
+  const snapshot=(name,id='demo')=>{const all=rows(name);const row=all.find(r=>r.id===id)??all[0];return {id:row?.id??id,exists:()=>!!row,data:()=>row}};
   window.fixtureReads=[];
   const read=async name=>{window.fixtureReads.push(name);
     if(name==='concerts'&&location.search.includes('offline')&&!window.recovered)throw Error('temporary test error');
-    const docs=data[name]?[snapshot(name)]:[];return {docs,empty:!docs.length,size:docs.length,forEach:fn=>docs.forEach(fn)}};
+    const docs=rows(name).map(r=>snapshot(name,r.id));return {docs,empty:!docs.length,size:docs.length,forEach:fn=>docs.forEach(fn)}};
   module.exports={Timestamp,collection:(db,name)=>name,query:name=>name,orderBy:()=>null,where:()=>null,limit:()=>null,
     doc:(db,name,id)=>({name,id}),getDoc:async ref=>snapshot(ref.name,ref.id),getDocs:read,getDocsFromCache:read,
     // القراءة الحية تمرّر خيارات قبل الدالة، وتنتظر metadata وdocChanges — آخر دالة هي المستمع
-    onSnapshot:(ref,...rest)=>{const fn=rest.filter(x=>typeof x==='function')[0];const metadata={fromCache:false,hasPendingWrites:false};
+    onSnapshot:(ref,...rest)=>{const [fn,fail]=rest.filter(x=>typeof x==='function');const metadata={fromCache:false,hasPendingWrites:false};
       if(ref&&typeof ref==='object'&&ref.name)fn({...snapshot(ref.name,ref.id),metadata});
-      else read(ref).then(snap=>fn({...snap,metadata,docChanges:()=>snap.docs.map(doc=>({type:'added',doc}))}));
+      else read(ref).then(snap=>fn({...snap,metadata,docChanges:()=>snap.docs.map(doc=>({type:'added',doc}))}),error=>fail?.(error));
       return ()=>{}}};
 `;
 export function prepareFixtures() {
