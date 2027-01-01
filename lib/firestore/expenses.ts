@@ -3,19 +3,12 @@
 import {
   collection,
   doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  setDoc,
-  deleteDoc,
-  updateDoc,
   query,
   where,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
-import { ConcertExpense, ExpenseSettings, ExpenseType, ExpenseKind } from "@/types";
+import { ConcertExpense, ExpenseSettings, ExpenseType } from "@/types";
 import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
 /* ═══════════════════════════════════════════════════════════════
@@ -70,24 +63,6 @@ export function getExpensesByConcert(concertId: string): Promise<ConcertExpense[
       .filter(e=>!e.voucherId||e.amount>0)
       .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds),
     { concertIds: [concertId] });
-}
-
-/** يعيد حساب الحقول الثلاثة من الفواتير — يُنادى بعد كل إضافة أو حذف.
- *  يقرأ من قاعدة البيانات لا من حالة الواجهة حتى لا ينحرف الرقم. */
-export async function recalcConcertExpenses(concertId: string): Promise<void> {
-  const expenses = await getExpensesByConcert(concertId);
-  const sumOf = (kind: ExpenseKind) =>
-    expenses.filter((e) => e.kind === kind).reduce((s, e) => s + (e.amount ?? 0), 0);
-
-  const transport = sumOf("transport");
-  const labor = sumOf("labor");
-  const other = sumOf("other");
-
-  await updateDoc(doc(db, "concerts", concertId), {
-    transportCost: transport > 0 ? transport : null,
-    laborCost: labor > 0 ? labor : null,
-    otherExpensesCost: other > 0 ? other : null,
-  });
 }
 
 export async function addConcertExpense(

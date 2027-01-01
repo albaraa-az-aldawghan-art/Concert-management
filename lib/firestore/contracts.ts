@@ -1,9 +1,9 @@
 /* التعاقدات: القراءة من المتصفح والكتابة عبر الخادم. */
 
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
+import { collection, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
-import { Contract, ContractPayment, ContractTerm } from "@/types";
+import { Contract } from "@/types";
 import type { ContractOperatingSummary } from "@/lib/contract-operating-summary";
 import { liveDoc, liveDocs } from "@/lib/live-firestore";
 
@@ -20,15 +20,6 @@ export const getContractOperatingSummaries = () =>
 export function getContractById(id: string): Promise<Contract | null> {
   return liveDoc(`contract:${id}`, "contracts", () => doc(db, "contracts", id),
     (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as Contract) : null));
-}
-
-export function getContractPayments(contractId: string): Promise<ContractPayment[]> {
-  return liveDocs(`contract_payments:${contractId}`, "contract_payments",
-    () => query(collection(db, "contract_payments"), where("contractId", "==", contractId)),
-    (docs) => docs
-      .map((d) => ({ id: d.id, ...d.data() } as ContractPayment))
-      .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds),
-    { filtered: true, belongs: (data) => data.contractId === contractId });
 }
 
 export interface ContractDraft {
@@ -68,19 +59,4 @@ export async function reopenContract(id: string): Promise<void> {
 
 export async function deleteContract(id: string): Promise<void> {
   await api.del(`/api/contracts/${id}`);
-}
-
-export async function addContractPayment(
-  d: Omit<ContractPayment, "id" | "createdAt" | "invoiceRegistered">
-): Promise<void> {
-  await api.post("/api/contracts/payments", d);
-}
-
-export async function deleteContractPayment(id: string): Promise<void> {
-  await api.del(`/api/contracts/payments/${id}`);
-}
-
-/** مجموع قيمة البنود — يُعرض بجانب قيمة العقد المكتوبة للمقارنة */
-export function termsTotal(terms: ContractTerm[]): number {
-  return Math.round(terms.reduce((s, t) => s + (t.total ?? 0), 0) * 100) / 100;
 }

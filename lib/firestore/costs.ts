@@ -4,14 +4,8 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-  deleteDoc,
   query,
   where,
-  runTransaction,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
@@ -76,12 +70,6 @@ export function getCostItems(): Promise<CostItem[]> {
   return liveDocs("costItems", "cost_items", () => collection(db, "cost_items"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CostItem))
     .sort((a, b) => a.name.localeCompare(b.name, "ar")));
-}
-
-export async function getCostItemByBarcode(barcode: string): Promise<CostItem | null> {
-  const snap = await getDoc(doc(db, "cost_items", barcode.trim()));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() } as CostItem;
 }
 
 // توليد باركود داخلي وتسجيل الصنف به في نفس المعاملة (تجنّباً لعدّاد يتيم لو فشلت الخطوة الثانية)
@@ -172,39 +160,6 @@ export interface CostItemRefs {
   total: number;
 }
 
-export async function getCostItemRefs(barcode: string): Promise<CostItemRefs> {
-  const [inc, out, dmg, prod, food] = await Promise.all([
-    getDocs(query(collection(db, "cost_incoming"), where("itemBarcode", "==", barcode))),
-    getDocs(query(collection(db, "cost_outgoing"), where("itemBarcode", "==", barcode))),
-    getDocs(query(collection(db, "cost_damage"), where("itemBarcode", "==", barcode))).catch(() => null),
-    getDocs(collection(db, "cost_production")).catch(() => null),
-    getDocs(collection(db, "food_categories")).catch(() => null),
-  ]);
-
-  // الإنتاج: الصنف قد يكون مُخرَجاً أو أحد المدخلات، والمدخلات مصفوفة
-  // كائنات لا يمكن الاستعلام داخلها — فتُفحص في الذاكرة
-  let production = 0;
-  for (const d of prod?.docs ?? []) {
-    const p = d.data() as Omit<CostProduction, "id">;
-    if (p.outputBarcode === barcode || (p.inputs ?? []).some((i) => i.barcode === barcode)) production++;
-  }
-
-  const recipes: string[] = [];
-  for (const d of food?.docs ?? []) {
-    const c = d.data() as { name: string; optionDefs?: { name: string; recipe?: RecipeLine[]; costItemBarcode?: string | null }[] };
-    for (const def of c.optionDefs ?? []) {
-      const inRecipe = (def.recipe ?? []).some((l) => l.barcode === barcode);
-      if (inRecipe || def.costItemBarcode === barcode) recipes.push(`${c.name} / ${def.name}`);
-    }
-  }
-
-  const incoming = inc.size, outgoing = out.size, damage = dmg?.size ?? 0;
-  return {
-    incoming, outgoing, production, damage, recipes,
-    total: incoming + outgoing + production + damage + recipes.length,
-  };
-}
-
 /** حذف صنف له مراجع يترك وصفاتٍ تشير إلى باركود غير موجود، فتُحسب
  *  تكلفة الطبق صفراً ويظهر «متاح 0» بلا أي رسالة. لذلك يُمنع الحذف
  *  ما دام له أثر، ويُذكر سببه بالتفصيل. */
@@ -228,23 +183,6 @@ export function getCostIncoming(): Promise<CostIncoming[]> {
   return liveDocs("costIncoming", "cost_incoming", () => collection(db, "cost_incoming"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as CostIncoming))
     .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds));
-}
-
-export async function addCostIncoming(data: {
-  itemBarcode: string;
-  supplierName: string;
-  quantity: number;
-  priceBeforeVat: number;
-  invoiceDate: string;
-  createdBy: string;
-}): Promise<void> {
-  await api.post("/api/costs/incoming", {
-    itemBarcode: data.itemBarcode,
-    supplierName: data.supplierName,
-    quantity: data.quantity,
-    priceBeforeVat: data.priceBeforeVat,
-    invoiceDate: data.invoiceDate,
-  });
 }
 
 export async function deleteCostIncoming(entry: CostIncoming): Promise<void> {

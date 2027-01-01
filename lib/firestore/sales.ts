@@ -1,11 +1,11 @@
 /* منتجات البيع والبكجات: القراءة من المتصفح والكتابة عبر الخادم. */
 
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
+import { collection } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { SalesSection, SalesChannel, ConcertPackage, CostItem } from "@/types";
 import { orderSalesSections } from "@/lib/sales-section-order";
-import { liveDoc, liveDocs } from "@/lib/live-firestore";
+import { liveDocs } from "@/lib/live-firestore";
 
 /* ── أقسام البيع ── */
 
@@ -74,11 +74,6 @@ export function getPackages(): Promise<ConcertPackage[]> {
   return liveDocs("packages:all", "packages", () => collection(db, "packages"), (docs) => docs
     .map((d) => ({ id: d.id, ...d.data() } as ConcertPackage))
     .sort((a, b) => a.name.localeCompare(b.name, "ar")));
-}
-
-export function getPackageById(id: string): Promise<ConcertPackage | null> {
-  return liveDoc(`package:${id}`, "packages", () => doc(db, "packages", id),
-    (snap) => (snap.exists() ? ({ id: snap.id, ...snap.data() } as ConcertPackage) : null));
 }
 
 export interface PackageDraft {

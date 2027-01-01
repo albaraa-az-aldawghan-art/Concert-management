@@ -5,26 +5,31 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  getConcertById, getConcertItems, updateConcertItem, updateConcert,
-  approveDelivery, approveReturn, setConcertLocation, supervisorDeliverToWarehouse,
-  advanceToExecuting, markItemHasMissing,
+  getConcertById,
+  getConcertItems,
+  updateConcert,
+  approveDelivery,
+  approveReturn,
+  setConcertLocation,
+  supervisorDeliverToWarehouse,
+  advanceToExecuting,
+  markItemHasMissing,
 } from "@/lib/firestore/concerts";
 import { reportMissingItem } from "@/lib/firestore/missing-items";
 import { getConcertFood } from "@/lib/firestore/food";
 import { getSectionsOfChannel } from "@/lib/firestore/sales";
 import { sortConcertFoodByCurrentOrder } from "@/lib/concert-food-order";
-import { getWarehouseItems } from "@/lib/firestore/warehouse";
 import { getUserById, getUsersByRole } from "@/lib/firestore/users";
 import { useToast } from "@/components/ui/toast";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/badge";
 import { Modal, ConfirmModal } from "@/components/ui/modal";
-import { Concert, ConcertItem, AppUser, WarehouseItem, ConcertFood, SalesSection } from "@/types";
+import { Concert, ConcertItem, AppUser, ConcertFood, SalesSection } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { normalizeStatus, hasStartedExecuting } from "@/lib/concert-status";
-import { Calendar, Plus, Package, ChevronRight, CheckCircle, MapPin, Phone, UserRound, UtensilsCrossed, AlertTriangle, UsersRound } from "lucide-react";
+import { Calendar, Package, ChevronRight, CheckCircle, MapPin, Phone, UserRound, UtensilsCrossed, AlertTriangle, UsersRound } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 
@@ -48,7 +53,6 @@ export default function SupervisorConcertDetailPage() {
   const [concert, setConcert] = useState<Concert | null>(null);
   const [items, setItems] = useState<ConcertItem[]>([]);
   const [employees, setEmployees] = useState<AppUser[]>([]);
-  const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
   const [concertFood, setConcertFood] = useState<ConcertFood[]>([]);
   const [sections, setSections] = useState<SalesSection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,10 +115,9 @@ export default function SupervisorConcertDetailPage() {
   async function loadData() {
     setLoading(true);
     try {
-      const [concertData, itemsData, warehouseData, foodData, allEmps, salesSections] = await Promise.all([
+      const [concertData, itemsData, foodData, allEmps, salesSections] = await Promise.all([
         getConcertById(id),
         getConcertItems(id),
-        getWarehouseItems(),
         getConcertFood(id),
         getUsersByRole("employee").catch(() => []),
         getSectionsOfChannel("concerts").catch(() => [] as SalesSection[]),
@@ -122,7 +125,6 @@ export default function SupervisorConcertDetailPage() {
       setAllEmployees(allEmps);
       setConcert(concertData);
       setItems(itemsData);
-      setWarehouseItems(warehouseData);
       setConcertFood(foodData);
       setSections(salesSections);
 
@@ -214,7 +216,6 @@ export default function SupervisorConcertDetailPage() {
 
   // Page access + feature gating: real supervisors and admin get everything;
   // custom roles follow their granted "supervisor" checklist.
-  const role = appUser?.role;
   const pageAllowed = can("supervisor");
   if (appUser && !pageAllowed) {
     return <p className="text-center text-slate-400 py-12">غير مصرح لك بالوصول لهذه الصفحة</p>;
@@ -227,7 +228,6 @@ export default function SupervisorConcertDetailPage() {
   /* خطوات التشغيل الخمس — تعتمد كلها على العلامات المحفوظة مع الحفلة
      لا على مرحلتها، فكل خطوة تُفتح فور اكتمال ما قبلها ولا تنفتح مرتين. */
   const started = hasStartedExecuting(concert);
-  const isLocked = concert.deliveryApproved;
   const needsLocation = concert.deliveryApproved && !concert.location && fxs("set_location");
   const isPlanned = normalizeStatus(concert.status) === "planned";
   const isCancelled = normalizeStatus(concert.status) === "cancelled";

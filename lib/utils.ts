@@ -20,15 +20,6 @@ export function toLatinDigits(input: string): string {
   });
 }
 
-/** يُهيّئ ما كُتب في حقل رقم عشري: أرقام لاتينية، فاصلة عشرية واحدة،
- *  ويقبل النص الجزئي («3.») كي لا تُبتر النقطة أثناء الكتابة. */
-export function normalizeDecimalInput(input: string): string {
-  let s = toLatinDigits(input).replace(/[٫،,]/g, ".").replace(/[^\d.]/g, "");
-  const first = s.indexOf(".");
-  if (first !== -1) s = s.slice(0, first + 1) + s.slice(first + 1).replace(/\./g, "");
-  return s;
-}
-
 export function formatDate(timestamp: Timestamp | null | undefined): string {
   if (!timestamp) return "—";
   const d = timestamp.toDate();
@@ -70,9 +61,5 @@ export function getRoleLabel(role: string): string {
     custom: "دور مخصص",
   };
   return labels[role] ?? role;
-}
-
-export function getTypeLabel(type: string): string {
-  return type === "internal" ? "داخلي" : "خارجي";
 }
 

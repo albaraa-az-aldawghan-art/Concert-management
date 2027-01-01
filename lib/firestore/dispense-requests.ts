@@ -1,6 +1,6 @@
 /* طلبات صرف الحفلات: القراءة من المتصفح والإقرار عبر الخادم. */
 
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
 import { DispenseRequest } from "@/types";

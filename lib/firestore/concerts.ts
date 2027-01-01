@@ -3,17 +3,12 @@
 import {
   collection,
   doc,
-  getDocs,
   getDocsFromCache,
   getDoc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
   query,
   where,
   orderBy,
   Timestamp,
-  runTransaction,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
@@ -109,7 +104,7 @@ export async function deleteConcert(id: string) {
   await api.del(`/api/concerts/${id}`);
 }
 
-export async function approveDelivery(concertId: string, supervisorId: string) {
+export async function approveDelivery(concertId: string, _supervisorId: string) {
   await api.post(`/api/concerts/${concertId}/flag`, { flag: "delivery" });
 }
 
@@ -120,15 +115,15 @@ export async function setConcertLocation(
   await api.post(`/api/concerts/${concertId}/flag`, { location });
 }
 
-export async function advanceToExecuting(concertId: string, uid: string) {
+export async function advanceToExecuting(concertId: string, _uid: string) {
   await api.post(`/api/concerts/${concertId}/flag`, { flag: "executing" });
 }
 
-export async function approveReturn(concertId: string, supervisorId: string) {
+export async function approveReturn(concertId: string, _supervisorId: string) {
   await api.post(`/api/concerts/${concertId}/flag`, { flag: "return" });
 }
 
-export async function supervisorDeliverToWarehouse(concertId: string, uid: string) {
+export async function supervisorDeliverToWarehouse(concertId: string, _uid: string) {
   await api.post(`/api/concerts/${concertId}/flag`, { flag: "toWarehouse" });
 }
 
@@ -147,19 +142,14 @@ export async function undoWarehouseReturn(concertId: string) {
   await api.del(`/api/concerts/${concertId}/return`);
 }
 
-export async function updateDeposit(concertId: string, newDeposit: number) {
-  // الكتابة من المتصفح تظهر في النسخة الحية فوراً (Firebase يطبّقها محلياً قبل الخادم)
-  await updateDoc(doc(db, "concerts", concertId), { deposit: newDeposit });
-}
-
-export async function markConcertAsPaid(concertId: string, uid: string) {
+export async function markConcertAsPaid(concertId: string, _uid: string) {
   await api.post(`/api/concerts/${concertId}/paid`);
 }
 
 /** تأكيد استلام مواد الحفلة: يُعاد المحجوز إلى الموارد ما عدا المفقود.
  *  آمن التكرار وآمن الانقطاع — كل مادة في معاملة مستقلة تتحقق من
  *  stockHeld أولاً، وعلامة الحفلة تُكتب في النهاية. */
-export async function confirmWarehouseReturn(concertId: string, uid: string) {
+export async function confirmWarehouseReturn(concertId: string, _uid: string) {
   await api.post(`/api/concerts/${concertId}/return`);
 }
 
@@ -208,7 +198,7 @@ export async function setConcertInvoice(
   await api.patch(`/api/concerts/${concertId}/invoice`, d);
 }
 
-export async function deleteConcertPayment(paymentId: string, concertId: string): Promise<void> {
+export async function deleteConcertPayment(paymentId: string, _concertId: string): Promise<void> {
   await api.del(`/api/payments/${paymentId}`);
 }
 
@@ -221,12 +211,6 @@ export async function deleteConcertPayment(paymentId: string, concertId: string)
    علامة stockHeld على المادة هي مفتاح السلامة: تُكتب من هذا الكود
    فقط، فالمواد المسجّلة قبل تفعيل الحجز لا تُعاد أبداً، ولا يمكن
    الإفراج عن نفس المادة مرتين مهما تكرر النداء. */
-
-/** هل تحجز هذه الحفلة موارد؟ الحفلة المكتملة أو الملغاة أو التي استُلمت
- *  موادها لا تحجز — إضافة مادة إليها تصحيح سجل لا حجز فعلي. */
-function concertHoldsStock(c: { warehouseReturnConfirmed?: boolean; status?: string }): boolean {
-  return !c.warehouseReturnConfirmed && c.status !== "cancelled" && c.status !== "completed";
-}
 
 export async function addConcertItem(
   data: Omit<ConcertItem, "id" | "createdAt" | "deliveryStatus" | "returnStatus">
@@ -245,7 +229,7 @@ export async function updateConcertItemCount(itemId: string, newCount: number): 
  *  - externalItemsCost: المواد المستأجرة — تكلفة نقدية فعلية تدخل في الربح
  *  - internalItemsValue: المواد المملوكة — قيمة الأصول الموظّفة، للعرض فقط
  *    ولا تُخصم من الربح لأنها ترجع بعد الحفلة وتُستعمل مرات كثيرة */
-export async function updateConcertItemCosts(concertId: string): Promise<void> {
+export async function updateConcertItemCosts(_concertId: string): Promise<void> {
   // تُحتسب على الخادم بعد كل تغيير في المواد — تُترك هنا للتوافق
   return;
 }
@@ -260,42 +244,12 @@ export function getAllConcertItems(): Promise<ConcertItem[]> {
     (docs) => docs.map((d) => ({ id: d.id, ...d.data() } as ConcertItem)));
 }
 
-export async function getConcertItemsByEmployee(
-  concertId: string,
-  employeeId: string
-): Promise<ConcertItem[]> {
-  const snap = await getDocs(
-    query(
-      collection(db, "concert_items"),
-      where("concertId", "==", concertId),
-      where("assignedToEmployeeId", "==", employeeId)
-    )
-  );
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as ConcertItem));
-}
-
 export async function updateConcertItem(id: string, data: Partial<ConcertItem>) {
   await api.patch(`/api/concerts/_/items/${id}`, data);
 }
 
 export async function deleteConcertItem(id: string) {
   await api.del(`/api/concerts/_/items/${id}`);
-}
-
-/** يُفرج عن كل ما تحجزه الحفلة — يُستدعى عند الإلغاء أو حذف الحفلة.
- *  آمن التكرار: المادة المُفرَج عنها تصبح stockHeld=false فلا تُعاد ثانية. */
-export async function releaseConcertStock(concertId: string, alsoDeleteItems = false): Promise<void> {
-  // الإفراج صار جزءاً من الإلغاء والحذف على الخادم — تُترك للتوافق
-  void concertId; void alsoDeleteItems;
-  return;
-}
-
-export async function confirmItemDelivery(itemId: string) {
-  await api.patch(`/api/concerts/_/items/${itemId}`, { deliveryStatus: "confirmed" });
-}
-
-export async function confirmItemReturn(itemId: string) {
-  await api.patch(`/api/concerts/_/items/${itemId}`, { returnStatus: "confirmed" });
 }
 
 export async function markItemHasMissing(itemId: string) {

@@ -85,15 +85,6 @@ export function scopeCustomersByConcert(
   });
 }
 
-/** Scope customer details and totals to the selected concert-date range. */
-export function scopeCustomersToConcertDates(
-  customers: ConcertCustomerSummary[],
-  dateFrom = "",
-  dateTo = "",
-): ConcertCustomerSummary[] {
-  return scopeCustomersByConcert(customers, { dateFrom, dateTo, recorder: "" }, { keepCancelled: true });
-}
-
 export function filterConcertCustomers(
   customers: ConcertCustomerSummary[],
   filters: CustomerFilters,

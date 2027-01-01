@@ -3,17 +3,11 @@
 import {
   collection,
   doc,
-  getDocs,
   getDoc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
   query,
   where,
   orderBy,
   limit,
-  writeBatch,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";
@@ -41,18 +35,6 @@ function sortFoodCategories(cats: FoodCategory[]): FoodCategory[] {
 }
 
 
-
-
-// Save the new order for all categories in one batch write
-export async function updateFoodCategoriesOrder(orderedIds: string[]): Promise<void> {
-  const batch = writeBatch(db);
-  orderedIds.forEach((id, index) => {
-    batch.update(doc(db, "food_categories", id), { order: index });
-  });
-  await batch.commit();
-}
-
-
 /* نسخة حية لأصناف حفلة واحدة (lib/live-store.ts) — لصفحة الحفلة نفسها */
 function liveConcertFood(concertId: string): Promise<ConcertFood[]> {
   return liveDocs(`concert_food:${concertId}`, "concert_food",
@@ -71,13 +53,6 @@ function liveConcertFoodGroup(group: string[]): Promise<ConcertFood[]> {
 
 export async function getConcertFood(concertId: string): Promise<ConcertFood[]> {
   return (await liveConcertFood(concertId)).sort((a, b) => a.createdAt.seconds - b.createdAt.seconds);
-}
-
-/** كل أصناف الأكل لكل الحفلات — لحساب المرتبط بالحفلات القادمة.
- *  قراءة واحدة تُجمَّع في الذاكرة بدل استعلام لكل حفلة. */
-export async function getAllConcertFood(): Promise<ConcertFood[]> {
-  const snap = await getDocs(collection(db, "concert_food"));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as ConcertFood));
 }
 
 /** أصناف أكل مجموعة حفلات بعينها، بالترتيب نفسه السابق.

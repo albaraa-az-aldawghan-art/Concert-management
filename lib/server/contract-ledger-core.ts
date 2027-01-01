@@ -574,9 +574,3 @@ export async function svcSetLedgerItemOrder(db: Firestore, contractId: string, i
   }
   await ref.update({ "ledger.itemOrder": itemOrder });
 }
-
-/** أيام العقد تمنع حذفه: خلفها حركة مخزون مسجَّلة */
-export async function contractHasLedgerDays(db: Firestore, contractId: string) {
-  const s = await db.collection("contract_days").where("contractId", "==", contractId).limit(1).get();
-  return !s.empty;
-}

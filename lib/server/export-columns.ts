@@ -130,10 +130,6 @@ export const BALANCE_COLUMNS: { label: string; width: number; fmt?: "money" | "i
   { label: "متوسط السعر", width: 13, fmt: "money" },
 ];
 
-export function defaultKeys(cols: ExportColumn[]): string[] {
-  return cols.filter((c) => c.default).map((c) => c.key);
-}
-
 /** يحوّل نص الرابط (a,b,c) إلى أعمدة صالحة بترتيب الكتالوج لا بترتيب
  *  ما كُتب — فيبقى شكل الملف ثابتاً مهما اختلف ترتيب الاختيار. */
 export function pickColumns(cols: ExportColumn[], raw: string | null): ExportColumn[] {

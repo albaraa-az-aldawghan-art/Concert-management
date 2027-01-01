@@ -5,7 +5,7 @@
    المساحة الكبرى: مجموعات الصفحة المختارة، وفي كل مجموعة الإجراءات
    ثم الحقول الظاهرة، كلٌّ صندوق مستقل. */
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCustomRoles, updateCustomRole } from "@/lib/firestore/roles";
@@ -28,7 +28,6 @@ type PermMap = Partial<Record<PermissionPage, string[]>>;
 
 export default function RoleEditorPage() {
   const { roleId } = useParams<{ roleId: string }>();
-  const router = useRouter();
   const { appUser, feat } = useAuth();
   const { showToast } = useToast();
   const canEdit = appUser?.role === "admin" || feat("users", "roles_edit");

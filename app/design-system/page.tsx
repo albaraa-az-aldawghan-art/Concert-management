@@ -15,8 +15,18 @@ import { EmptyState, LoadingState, PageHeader, StatCard } from "@/components/ui/
 import { DataTable, TableShell } from "@/components/ui/table";
 import { STATUS_FILTERS, STATUS_LABEL, ConcertStatus4 } from "@/lib/concert-status";
 import {
-  Package, Plus, Trash2, Pencil, AlertTriangle, CheckCircle2, Barcode,
-  Palette, Type, Ruler, Component, Layers, ShieldCheck,
+  Package,
+  Plus,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
+  Barcode,
+  Palette,
+  Type,
+  Ruler,
+  Component,
+  Layers,
+  ShieldCheck,
 } from "lucide-react";
 
 /* ═══════════════════════════════════════════════════════════════

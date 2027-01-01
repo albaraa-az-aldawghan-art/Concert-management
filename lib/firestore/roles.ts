@@ -5,7 +5,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { CustomRole } from "@/types";

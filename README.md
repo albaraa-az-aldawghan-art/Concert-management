@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# الفريج — نظام إدارة الحفلات والتموين والمطعم
 
-## Getting Started
+نظام ويب داخلي يدير الحفلات من الحجز حتى الإقفال: العقود والعربون، المواد والمستودع،
+المطبخ والإنتاج، التكاليف والمخزون، طلبات الشراء والصرف، المصروفات والأرباح، والموظفين وصلاحياتهم.
 
-First, run the development server:
+## التقنيات
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+| الطبقة | المستخدم |
+|---|---|
+| الواجهة | Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 |
+| الخادم | مسارات API في Next.js تعمل على Vercel (منطقة cdg1) |
+| قاعدة البيانات والدخول | Firebase: Firestore و Authentication (web SDK في المتصفح، Admin SDK في الخادم) |
+| الملفات | exceljs للإكسل · jsPDF و Chromium (puppeteer-core) للـPDF · html-to-image للصور |
+| أخرى | leaflet للخرائط · dnd-kit للسحب والترتيب · zxing للباركود |
+
+## كيف يعمل
+
+- **القراءة** من المتصفح مباشرة إلى Firestore عبر مستمع حيّ واحد لكل مفتاح
+  (`lib/live-store.ts` و `lib/live-firestore.ts`)، ويُغلق المستمع بعد عشر دقائق بلا استخدام.
+- **الكتابة** كلها عبر الخادم: الصفحة ← `lib/firestore/*` ← `/api/*` ← الحارس
+  `lib/server/guard.ts` (يتحقق من الهوية والصلاحية ويسجل النشاط) ← منطق العمل في
+  `lib/server/*-core.ts` ← Admin SDK. فلا يكتب المتصفح رقماً محسوباً بنفسه.
+- **كاش الخادم** للقراءات المشتركة له رقم إصدار لكل مجموعة في المستند
+  `meta/collection_versions`، يرتفع بعد كل كتابة (`lib/server/shared-reads.ts`).
+- **الصلاحيات**: كل دور (جاهز أو مخصص) مستند في `custom_roles`، ويقرأ الخادم والمتصفح
+  الصلاحيات نفسها (`lib/permissions.ts`). المدير يملك كل شيء، ولا يُنشأ حساب مدير من الواجهة.
+- **التواريخ** تُحفظ على منتصف ليل الرياض؛ استعمل `riyadhDateString` من `lib/event-date.ts`
+  بدل `toISOString()` عند تحويل تاريخ إلى نص.
+
+## ترتيب المجلدات
+
+```
+app/
+  (auth)/           صفحة الدخول
+  (dashboard)/      صفحات النظام حسب الدور: admin · supervisor · employee · kitchen · warehouse-manager
+  api/              مسارات الخادم (كل عملية كتابة)
+  contract/         صفحة العقد العامة للعميل
+components/         مكونات الواجهة المشتركة (ui · layout · analytics …)
+contexts/           سياق المستخدم والصلاحيات
+lib/                منطق العمل المشترك + الاختبارات (*.test.ts)
+  firestore/        دوال القراءة الحية والكتابة من المتصفح
+  server/           منطق الخادم: الحارس، *-core، التصدير، ملفات PDF
+types/              أنواع البيانات
+scripts/            أدوات التطوير والفحص
+docs/               شروحات الأقسام ومخطط النظام
+firestore.rules     قواعد حماية قاعدة البيانات
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## التشغيل محلياً
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. `npm install`
+2. أنشئ `.env.local` فيه مفاتيح Firebase (لا تُرفع إلى Git):
+   - للمتصفح: `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`,
+     `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`,
+     `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`
+   - للخادم: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY`
+3. `npm run dev` ثم افتح http://localhost:3000
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## الأوامر
 
-## Learn More
+| الأمر | عمله |
+|---|---|
+| `npm run dev` | التشغيل للتطوير |
+| `npm run build` | بناء نسخة الإنتاج |
+| `npm test` | اختبارات المنطق (`lib/**/*.test.ts`) |
+| `npm run lint` | فحص الكود |
+| `npm run test:platform` | فحص واجهات الصفحات ببيانات وهمية دون اتصال (أضف `--dark` للوضع الداكن) |
+| `npx tsx scripts/build-dark-theme.ts` | يولّد `app/theme-dark.css` بعد تغيير ألوان الواجهة |
 
-To learn more about Next.js, take a look at the following resources:
+## النشر
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+كل دفع إلى الفرع `main` ينشره Vercel تلقائياً. قواعد Firestore في `firestore.rules`
+تُنشر من Firebase على حدة.

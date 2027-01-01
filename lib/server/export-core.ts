@@ -820,11 +820,6 @@ export async function buildBalanceWorkbook(db: Firestore, includeValue: boolean)
   return wb;
 }
 
-/* ═══ قالب استيراد منصرف المطعم — يُملأ خارجاً ثم يُرفع فيُقرأ آلياً ═══
-   عمود «الباركود» هو مفتاح المطابقة عند الاستيراد، فلا يُحذف ولا يُعدَّل. */
-
-export const RESTAURANT_TEMPLATE_HEADERS = ["الباركود", "الاسم", "الوحدة", "الكمية المصروفة"];
-
 export async function buildRestaurantTemplateWorkbook(db: Firestore): Promise<ExcelJS.Workbook> {
   const [itemsSnap, sectionsSnap] = await Promise.all([
     sharedCollection(db, "cost_items"),

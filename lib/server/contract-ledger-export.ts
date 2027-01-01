@@ -139,7 +139,6 @@ export async function buildContractMonthWorkbook(db: Firestore, contractId: stri
 
   /* ── صف الإجمالي ── */
   row = lastItemRow + 2;
-  const totalRow = row;
   ws.getCell(row, 2).value = "الإجمالي";
   ws.getCell(row, 2).font = { bold: true };
   dates.forEach((date, di) => {

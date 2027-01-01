@@ -4,12 +4,10 @@ import {
   collection,
   doc,
   getDocs,
-  addDoc,
   getDoc,
   query,
   where,
   orderBy,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { api } from "@/lib/api";

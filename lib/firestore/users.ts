@@ -4,8 +4,6 @@ import { api } from "@/lib/api";
 import {
   collection,
   doc,
-  getDocs,
-  getDoc,
   setDoc,
   updateDoc,
   deleteDoc,

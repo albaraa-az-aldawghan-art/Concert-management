@@ -1,69 +1,27 @@
 /* مسار خادم (API): يتحقّق من الهوية والصلاحية ثم ينفّذ العملية على قاعدة البيانات. */
 
-import { NextRequest, NextResponse } from "next/server";
-import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { withActivityResponse } from "@/lib/server/guard";
-import type { Firestore } from "firebase-admin/firestore";
+import { NextRequest } from "next/server";
+import { getAdminAuth } from "@/lib/firebase-admin";
+import { ApiError, handle, requireCaller, require_, str } from "@/lib/server/guard";
 import { adminTargetError } from "@/lib/user-management";
 
-async function callerHasUsersFeature(db: Firestore, uid: string, feature: string): Promise<boolean> {
-  const callerDoc = await db.collection("users").doc(uid).get();
-  if (!callerDoc.exists) return false;
-  const data = callerDoc.data()!;
-  if (data.role === "admin") return true;
-  if (data.role === "custom" && data.customRoleId) {
-    const roleDoc = await db.collection("custom_roles").doc(data.customRoleId).get();
-    const perms = roleDoc.exists ? roleDoc.data()?.permissions?.users : undefined;
-    if (Array.isArray(perms)) return perms.includes(feature);
-    return perms === "manage";
-  }
-  return false;
-}
-
 export async function POST(req: NextRequest) {
-  // كتاباته ترفع إصدارات كاش الخادم (lib/server/shared-reads.ts) قبل الرد
-  return withActivityResponse(() => handlePost(req));
-}
+  return handle(async () => {
+    const body = await req.json();
+    const caller = await requireCaller(req, body);
+    require_(caller, "users", "delete", "حذف الموظفين");
 
-async function handlePost(req: NextRequest): Promise<NextResponse> {
-  try {
-    const { targetUid, callerIdToken } = await req.json();
+    const targetUid = str(body.targetUid, "معرّف المستخدم");
+    if (caller.uid === targetUid) throw new ApiError("لا يمكنك حذف حسابك الحالي");
 
-    if (!callerIdToken) {
-      return NextResponse.json({ error: "مطلوب رمز المصادقة" }, { status: 401 });
-    }
-    if (!targetUid) {
-      return NextResponse.json({ error: "مطلوب معرّف المستخدم" }, { status: 400 });
-    }
-
-    const adminAuth = getAdminAuth();
-    const adminDb = getAdminDb();
-
-    const decoded = await adminAuth.verifyIdToken(callerIdToken);
-    if (!(await callerHasUsersFeature(adminDb, decoded.uid, "delete"))) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
-    if (decoded.uid === targetUid) {
-      return NextResponse.json({ error: "لا يمكنك حذف حسابك الحالي" }, { status: 400 });
-    }
-    const [callerSnap, targetSnap] = await Promise.all([
-      adminDb.collection("users").doc(decoded.uid).get(),
-      adminDb.collection("users").doc(targetUid).get(),
-    ]);
-    const blocked = adminTargetError(callerSnap.data()?.role === "admin", targetSnap.data()?.role, "حذف");
-    if (blocked) return NextResponse.json({ error: blocked }, { status: 403 });
+    const targetRef = caller.db.collection("users").doc(targetUid);
+    const blocked = adminTargetError(caller.isAdmin, (await targetRef.get()).data()?.role, "حذف");
+    if (blocked) throw new ApiError(blocked, 403);
 
     // Remove BOTH the Auth account (frees the email) and the Firestore doc
-    await adminAuth.deleteUser(targetUid).catch(() => {}); // may already be gone
-    await adminDb.collection("users").doc(targetUid).delete();
+    await getAdminAuth().deleteUser(targetUid).catch(() => {}); // may already be gone
+    await targetRef.delete();
 
-    return NextResponse.json({ success: true });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "unknown";
-    console.error("delete-user:", msg);
-    if (msg.includes("لم يتم إعداد")) {
-      return NextResponse.json({ error: "لم يتم إعداد Firebase Admin SDK" }, { status: 503 });
-    }
-    return NextResponse.json({ error: "حدث خطأ أثناء الحذف" }, { status: 500 });
-  }
+    return { success: true };
+  });
 }

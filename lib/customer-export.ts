@@ -1,7 +1,6 @@
-import { riyadhDateString } from "@/lib/event-date";
+
 import ExcelJS from "exceljs";
 import type { ConcertCustomerSummary } from "@/lib/firestore/customers";
-import { downloadBlob } from "@/lib/download-file";
 
 const NAVY = "FF1C2D50";
 const NAVY_SOFT = "FFEEF1F7";
@@ -130,13 +129,4 @@ export async function buildCustomersWorkbook(customers: ConcertCustomerSummary[]
 
   sheet.autoFilter = { from: "A4", to: `K${Math.max(4, 4 + rows.length)}` };
   return workbook;
-}
-
-export async function downloadCustomersWorkbook(customers: ConcertCustomerSummary[]) {
-  const workbook = await buildCustomersWorkbook(customers);
-  const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([new Uint8Array(buffer)], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
-  downloadBlob(blob, `عملاء-الحفلات-${riyadhDateString(new Date())}.xlsx`);
 }
