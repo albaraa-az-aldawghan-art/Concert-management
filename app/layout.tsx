@@ -1,9 +1,12 @@
 /* الغلاف الجذري للتطبيق: اللغة والاتجاه والخط ومزوّدات الحالة (المصادقة وإعدادات النظام والتنبيهات). */
 
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import "./globals.css";
+import "./theme-dark.css";
 import { Providers } from "./providers";
 import SplashScreen from "@/components/SplashScreen";
+import { themeInitScript } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "الفريج — نظام إدارة الفعاليات",
@@ -32,12 +35,14 @@ export default function RootLayout({
   return (
     // لغة عربية بأرقام لاتينية؛ عرض حقول الرقم والتاريخ مضمون عبر LatinInput،
     // ولا نعتمد على هذه اللغة وحدها لتنسيق عناصر المتصفح الأصلية.
-    <html lang="ar-SA-u-ca-gregory-nu-latn" dir="rtl" className="h-full">
+    // suppressHydrationWarning: سكربت الوضع الداكن يضيف الصنف dark قبل ربط React
+    <html lang="ar-SA-u-ca-gregory-nu-latn" dir="rtl" className="h-full" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
         <link rel="apple-touch-icon" href="/logo.jpg" />
+        <Script id="theme-init" strategy="beforeInteractive">{themeInitScript}</Script>
       </head>
       <body className="h-full bg-slate-50 antialiased">
         <SplashScreen />

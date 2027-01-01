@@ -9,7 +9,9 @@ import puppeteer from 'puppeteer-core';
 import {auth, firestore, navigation, prepareFixtures} from './platform-fixtures.mjs';
 import {checkMobile} from './platform-mobile.mjs';
 
-const output='tmp/platform-qa';
+// --dark: نفس الفحص بالوضع الداكن (الاختيار محفوظ كما يحفظه زر الترويسة)
+const dark=process.argv.includes('--dark');
+const output=dark?'tmp/platform-qa-dark':'tmp/platform-qa';
 await fs.mkdir(output,{recursive:true});
 const pages=(await fs.readdir('app',{recursive:true})).filter(f=>path.basename(f)==='page.tsx').map(f=>{
   const file=f.replaceAll('\\','/');
@@ -41,9 +43,11 @@ const bundle=await build({stdin:{contents:entry,loader:'tsx',resolveDir:process.
     b.onResolve({filter:/^(firebase\/firestore|next\/(link|navigation|image|dynamic))$/},({path})=>({path,namespace:'mock'}));
     b.onLoad({filter:/.*/,namespace:'mock'},({path})=>({contents:mocks[path],loader:'tsx',resolveDir:process.cwd()}));
     b.onLoad({filter:/[\\/]contexts[\\/]AuthContext\.tsx$/},()=>({contents:auth+'; export const AuthProvider=({children})=>children;',loader:'tsx'}));
-    b.onLoad({filter:/[\\/]lib[\\/]firebase\.ts$/},()=>({contents:"export const auth={currentUser:{uid:'demo',getIdToken:async()=>'TEST'}},db={};export default {};"}));
+    b.onLoad({filter:/[\\/]lib[\\/]firebase\.ts$/},()=>({contents:"export const auth={currentUser:{uid:'demo',getIdToken:async()=>'TEST'},authStateReady:async()=>{}},db={};export default {};"}));
   }}]});
 const css=await postcss([tailwind()]).process(await fs.readFile('app/globals.css','utf8'),{from:path.resolve('app/globals.css')});
+// app/layout.tsx يستورد ملف الوضع الداكن بعد globals.css
+const darkCss=await postcss([tailwind()]).process(await fs.readFile('app/theme-dark.css','utf8'),{from:path.resolve('app/theme-dark.css')});
 const assets=new Map([['/bundle.js', ['application/javascript',bundle.outputFiles.find(f=>f.path.endsWith('.js')).contents]],['/logo.jpg',['image/jpeg',await fs.readFile('public/logo.jpg')]]]);
 let fonts='';
 for(const weight of [400,700])for(const subset of ['arabic','latin']){
@@ -51,8 +55,8 @@ for(const weight of [400,700])for(const subset of ['arabic','latin']){
   assets.set('/'+file,['font/woff2',await fs.readFile('node_modules/@fontsource/cairo/files/'+file)]);
   fonts+='@font-face{font-family:Cairo;font-weight:'+weight+';src:url(/'+file+') format("woff2");unicode-range:'+(subset==='latin'?'U+0000-00FF':'U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF')+'}';
 }
-assets.set('/style.css',['text/css',css.css+(bundle.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'')+fonts]);
-const html='<!doctype html><html lang="ar-SA-u-ca-gregory-nu-latn" dir="rtl" class="h-full"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body class="h-full bg-slate-50 antialiased"><div id="app"></div><script src="/bundle.js"></script></body></html>';
+assets.set('/style.css',['text/css',css.css+darkCss.css+(bundle.outputFiles.find(f=>f.path.endsWith('.css'))?.text||'')+fonts]);
+const html='<!doctype html><html lang="ar-SA-u-ca-gregory-nu-latn" dir="rtl" class="h-full'+(dark?' dark':'')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body class="h-full bg-slate-50 antialiased"><div id="app"></div><script src="/bundle.js"></script></body></html>';
 const server=createServer((req,res)=>{
   const [type,body]=assets.get(req.url)||['text/html',html];
   res.writeHead(200,{'Content-Type':type,'Cache-Control':type==='text/html'?'no-cache':'max-age=3600','Content-Security-Policy':"default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'"});
@@ -69,6 +73,7 @@ try{
   async function sweep(){
     const page=await browser.newPage();
     await page.evaluateOnNewDocument(prepareFixtures);
+    if(dark)await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('alfarij-theme','dark')}catch{/* about:blank */}});
     const errors=new Set();
     page.on('pageerror',error=>errors.add(error.message));
     while(queue.length){

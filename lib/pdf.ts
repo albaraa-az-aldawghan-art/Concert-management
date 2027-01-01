@@ -64,6 +64,10 @@ export async function generateElementPDF(el: HTMLElement, pageWidthMm = 210): Pr
   clone.style.margin = "0";
   clone.style.width = contentW + "px";
   wrapper.appendChild(clone);
+  // الكشف يُلتقط بألوان الصفحة المحسوبة — في الوضع الداكن يُطفأ مؤقتاً فيخرج الملف فاتحاً
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
+  if (wasDark) root.classList.remove("dark");
   document.body.appendChild(wrapper);
 
   try {
@@ -107,6 +111,7 @@ export async function generateElementPDF(el: HTMLElement, pageWidthMm = 210): Pr
     return canvasToPdfBlob(canvas, pageWidthMm);
   } finally {
     wrapper.remove();
+    if (wasDark) root.classList.add("dark");
   }
 }
 

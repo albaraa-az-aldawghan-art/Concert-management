@@ -502,3 +502,92 @@ input, select, textarea,
 @media (forced-colors: active) {
   .viz-root svg [fill^="var(--viz"] { fill: CanvasText; }
 }
+
+/* ═══ الوضع الداكن — رموز التصميم ومكوّنات هذا الملف ═══
+   يُفعَّل بالصنف dark على <html> (components/theme-toggle.tsx). الأصناف المكتوبة في
+   الصفحات (slate و bg-white و [#1C2D50]) تُقلب في app/theme-dark.css المولَّد.
+   داخل @media screen: الطباعة فاتحة دائماً. */
+@media screen {
+  html.dark {
+    color-scheme: dark;
+    --background: #0D1626;
+    --foreground: #E6EBF3;
+    --card-bg:    #141F33;
+    --border:     #283851;
+    --muted:      #98A6BD;
+    --navy-600: #93A9D8;
+    --navy-800: #C3D1EC;
+    --navy-100: #2D3F60;
+    --navy-50:  #1B2944;
+    --ink-900:  #EEF2F7;
+    --ink-700:  #C8D1DF;
+    --ink-500:  #98A6BD;
+    --ink-400:  #8090AA;
+    --ink-200:  #283851;
+    --ink-100:  #1D2A43;
+    --surface:  #141F33;
+    --canvas:   #0D1626;
+    --ok-fg:   #6EE7B7;  --ok-bg:   rgba(16,185,129,0.12);  --ok-border:   rgba(16,185,129,0.35);
+    --warn-fg: #FCD34D;  --warn-bg: rgba(245,158,11,0.12);  --warn-border: rgba(245,158,11,0.35);
+    --dang-fg: #FCA5A5;  --dang-bg: rgba(239,68,68,0.12);   --dang-border: rgba(239,68,68,0.35);
+    --info-fg: #C3D1EC;  --info-bg: #1B2944;                --info-border: #2D3F60;
+    --shadow-card:  0 1px 2px rgba(0,0,0,0.30), 0 2px 8px rgba(0,0,0,0.25);
+    --shadow-raise: 0 2px 4px rgba(0,0,0,0.35), 0 8px 20px rgba(0,0,0,0.35);
+    --shadow-modal: 0 10px 15px -3px rgba(0,0,0,0.5), 0 4px 6px -4px rgba(0,0,0,0.5);
+    --ring-focus:   0 0 0 3px rgba(118,144,200,0.35);
+  }
+  html.dark body {
+    background:
+      radial-gradient(circle at 85% 0%, rgba(58, 84, 144, 0.18), transparent 28rem),
+      var(--background);
+  }
+  html.dark .app-header {
+    border-bottom-color: rgba(40,56,81,0.9);
+    background: rgba(20,31,51,0.88);
+    box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+  }
+  html.dark .main-section-card::after { background: rgba(195,209,236,0.05); }
+  html.dark .main-section-card:hover { border-color: #3A4D70; }
+  html.dark .main-section-icon {
+    color: #C3D1EC;
+    background: linear-gradient(145deg, #1D2A43, #18233A);
+    border-color: #2D3F60;
+  }
+  html.dark .main-section-card-featured .main-section-icon {
+    color: #F4DFB3;
+    background: linear-gradient(145deg, #3A2E14, #2A2211);
+    border-color: #5C4A22;
+  }
+  html.dark .page-heading-icon { background: linear-gradient(145deg, #1D2A43, var(--navy-50)); }
+  html.dark .filter-panel { background: rgba(20,31,51,0.92); }
+  html.dark .data-table thead > tr:first-child > th { background: #18233A; }
+  html.dark .voucher-register tr { border-color: #283851; }
+  html.dark .voucher-register td:first-child { color: #C3D1EC; }
+  html.dark .voucher-register td[data-label]::before { color: #98A6BD; }
+  html.dark input:focus, html.dark select:focus, html.dark textarea:focus { box-shadow: var(--ring-focus); }
+  html.dark * { scrollbar-color: #3A4C6B #111B2D; }
+  html.dark ::-webkit-scrollbar-track { background: #111B2D; }
+  html.dark ::-webkit-scrollbar-thumb { background: #3A4C6B; border-color: #111B2D; }
+  html.dark ::-webkit-scrollbar-thumb:hover { background: #7690C8; }
+  /* الرسوم: الألوان الثمانية نفسها بدرجات الداكن — مُتحقَّق منها بـ validate_palette على #141F33 */
+  html.dark .viz-root {
+    --viz-surface: #141F33;
+    --viz-ink: #EFEFEF;
+    --viz-ink-2: #A3AEC2;
+    --viz-grid: #26344F;
+    --viz-axis: #3A4C6B;
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
+    --viz-4: #d28e05;
+    --viz-5: #e24d8b;
+    --viz-6: #0aac23;
+    --viz-7: #9887ef;
+    --viz-8: #eb6263;
+    --viz-other: #7a8599;
+    --viz-track: #1E3A5F;
+    --viz-good: #53c556;
+    --viz-bad: #eb6263;
+    --viz-warn: #fbb315;
+  }
+}
