@@ -8,6 +8,7 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import {auth, firestore, navigation, prepareFixtures} from './platform-fixtures.mjs';
 import {checkMobile} from './platform-mobile.mjs';
+import {snapshot} from './platform-snapshot.mjs';
 
 // --dark: نفس الفحص بالوضع الداكن (الاختيار محفوظ كما يحفظه زر الترويسة)
 const dark=process.argv.includes('--dark');
@@ -105,7 +106,9 @@ try{
     }
     await page.close();
   }
-  if(!process.argv.includes('--mobile-only'))await Promise.all([sweep(),sweep(),sweep()]);
+  // QA_SNAPSHOT=ملف: لقطة سلوك الصفحات المختارة بدل الفحص العام (scripts/platform-snapshot.mjs)
+  if(process.env.QA_SNAPSHOT){await snapshot(browser,origin,prepareFixtures,queue.map(p=>p.route),process.env.QA_SNAPSHOT);queue.length=0;}
+  else if(!process.argv.includes('--mobile-only'))await Promise.all([sweep(),sweep(),sweep()]);
   if(results.length){
     await fs.writeFile(output+'/report.json',JSON.stringify(results,null,2));
     const bad=results.filter(m=>m.bad);
@@ -116,5 +119,5 @@ try{
     }
     if(bad.length)process.exitCode=1;
   }
-  await checkMobile(browser,origin,prepareFixtures,output);
+  if(!process.env.QA_SNAPSHOT)await checkMobile(browser,origin,prepareFixtures,output);
 }finally{await browser?.close();server.close();}

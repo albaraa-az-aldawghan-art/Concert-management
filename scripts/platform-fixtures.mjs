@@ -32,7 +32,18 @@ export const firestore = `
     contracts:{...general,contractNumber:13,status:'active',startDate:'2026-01-01',endDate:'2027-01-01',terms:[],totalValue:43000,paid:2400,vatRate:15},
     cost_items:{...general,kind:'raw',barcode:'RICE',unit:'كجم',purchaseUnit:'كيس',purchaseToIssue:10,balance:25,minimumStock:4,sections:['restaurant']},
     packages:{...general,items:[{itemName:'وجبة',barcode:'RICE',quantity:2}],materials:[]},
-    warehouse_items:{...general,barcode:'CHAIR',type:"internal",totalCount:220,availableCount:120}
+    warehouse_items:{...general,barcode:'CHAIR',type:"internal",totalCount:220,availableCount:120},
+    // سجلات الحفلة — تملأ أقسام صفحة الحفلة كلها لا بطاقتها العلوية وحدها
+    concert_items:{...general,concertId:'demo',itemId:'demo',itemName:'كرسي',type:'internal',count:40,unitCost:3.5,totalCost:140,assignedToEmployeeId:null,assignedToEmployeeName:null,deliveryStatus:'pending',returnStatus:'pending',stockHeld:true},
+    concert_food:{...general,concertId:'demo',categoryId:'demo',categoryName:'مقبلات',selectedOption:'بيانات تجريبية لاختبار العرض',costItemBarcode:'RICE',packageId:null,quantity:12,notes:null},
+    concert_payments:{...general,concertId:'demo',method:'bank_transfer',amount:2500.75,date:'2026-12-10',cardType:null,receiverName:null,bankName:'مصرف تجريبي',senderName:'عميل تجريبي',hasInvoice:true,invoiceNumber:'INV-77'},
+    concert_logs:{...general,concertId:'demo',description:'تعديل سعر الحفلة',field:'price',oldValue:'140000',newValue:'143200.5'},
+    concert_expenses:{...general,concertId:'demo',concertNumber:342,clientName:'عميل تجريبي',type:'نقل',kind:'transport',description:'سيارة نقل',supplierName:'مورد تجريبي',amount:800,vatIncluded:true,invoiceDate:'2026-12-09'},
+    cost_outgoing:{...general,channel:'concert',itemBarcode:'RICE',itemName:'بيانات تجريبية لاختبار العرض',unit:'كجم',quantity:6,unitPrice:9.25,totalCost:55.5,departmentName:'المطبخ',concertId:'demo',concertName:'مناسبة تجريبية',manualConcertName:null,dispenseDate:'2026-12-08'},
+    missing_items:{...general,concertId:'demo',concertName:'مناسبة تجريبية',itemId:'demo',itemName:'كرسي',missingCount:2,type:'internal',reportedBy:'demo',reportedByName:'موظف اختبار',reportedAt:stamp},
+    sales_sections:{...general,channel:'concerts',order:1,itemOrder:['RICE']},
+    expense_settings:{...general,types:[{name:'نقل',kind:'transport'},{name:'عمالة',kind:'labor'}]},
+    cost_settings:{...general,units:['كجم','حبة'],departments:[{name:'المطبخ'}]}
   };
   const snapshot=(name,id='demo')=>({id,exists:()=>!!data[name],data:()=>data[name]});
   window.fixtureReads=[];
@@ -41,7 +52,11 @@ export const firestore = `
     const docs=data[name]?[snapshot(name)]:[];return {docs,empty:!docs.length,size:docs.length,forEach:fn=>docs.forEach(fn)}};
   module.exports={Timestamp,collection:(db,name)=>name,query:name=>name,orderBy:()=>null,where:()=>null,limit:()=>null,
     doc:(db,name,id)=>({name,id}),getDoc:async ref=>snapshot(ref.name,ref.id),getDocs:read,getDocsFromCache:read,
-    onSnapshot:(ref,fn)=>{read(ref).then(fn);return ()=>{}}};
+    // القراءة الحية تمرّر خيارات قبل الدالة، وتنتظر metadata وdocChanges — آخر دالة هي المستمع
+    onSnapshot:(ref,...rest)=>{const fn=rest.filter(x=>typeof x==='function')[0];const metadata={fromCache:false,hasPendingWrites:false};
+      if(ref&&typeof ref==='object'&&ref.name)fn({...snapshot(ref.name,ref.id),metadata});
+      else read(ref).then(snap=>fn({...snap,metadata,docChanges:()=>snap.docs.map(doc=>({type:'added',doc}))}));
+      return ()=>{}}};
 `;
 export function prepareFixtures() {
   const v = {id:'v1',date:'2026-12-15',department:'restaurant',state:'posted',method:'cash',amount:1250000,gross:1250000,net:1250000,tax:0,vatMode:"none",vatRate:15,createdBy:'demo',events:[],allocations:[],description:'بيان تجريبي'};
